@@ -11,3 +11,7 @@
 | 2026-11-17 | `main` branch created; work merges through PRs | No main | Renz | A PR needs a base branch |
 | 2026-11-17 | Equipment library: name a place, pick from 37 built-in items in 5 groups, add your own items (synced) | Fixed checklist of 13 items | Renz | Gyms differ; type once, reuse everywhere |
 | 2026-11-17 | Keep WHO BMI ranges; keep fair-play rules; many short sessions each count | Asian BMI cut-offs; stricter session rule | Renz | — |
+| 2026-11-29 | Streak calendar on Home: weeks Sun–Sat (GMT+8); a week counts at 3+ workout days (setting 1–7) | 1+ day; 7/7 | Renz (clearance) | Builds a habit and allows rest days |
+| 2026-11-29 | Exercise library in 12 body-part groups (chest, back, shoulders, biceps, triceps, forearms & grip, abs & core, legs, glutes, calves, cardio, stretching & mobility), ranked easy→hard | 7 groups | Renz | Every body part trainable from day 1 |
+| 2026-11-29 | 2 bodyweight + 2 equipment starters per group; harder moves unlock by "record on the easier move + show up" | 1+1 starters; records only; streak/sessions only | Renz | Strategic progression that follows real strength |
+| 2026-11-29 | Keep every old exercise id; existing users get the new starters at once (no re-lock) | Rename ids | maxfit-pm | Records point to ids; unlocks never re-lock |

@@ -18,3 +18,7 @@
 - Equipment library: places start with a name; 37 built-in items in 5 groups; search; quick-fill; add your own (synced, backups include them); live "exercises possible here". "+ New place" on Train too.
 - Checks: 49 unit tests; e2e 20/20.
 - Review of equipment library (code-reviewer, high): no data loss on v1→v2; fixed: deleted item cleaned from places, pull cursor reset on upgrade, double-tap guard, quick-fill adds instead of replacing, 44px touch target. Migration edit OK (never applied); rule added to sync-schema-change skill.
+
+## 2026-11-29 — Streak calendar + body-part exercise library (clearance done)
+- Problem: no abs move was open at the start (sit-up, knee raise were locked); no week view of the streak.
+- Premortem (release failed because…): (1) old users' records lost or unlocks re-locked when ids/tiers change → keep ids, test migration; (2) new starters only appear after the next finished session → merge starters on load, test; (3) 24+ open moves = choice overload, habit drops → starter plan stays 3, Train grouped and collapsed; (4) week streak wrong at the Sun/Sat or midnight edge in GMT+8 → unit tests with TZ=Asia/Manila; (5) unsafe or made-up exercise content → fitness-coach with sources, code-reviewer pass; (6) unlock pacing too fast/slow with ~100 moves → balance sim steady + casual.
