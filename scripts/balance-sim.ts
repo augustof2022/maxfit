@@ -73,7 +73,7 @@ for (let d = 0; d < DAYS; d++) {
   const goal = habitTarget(sessions);
   const statsBefore = buildStats(sessions, sets, xp, now);
   const available = availableExercises(unlocked, GYM);
-  const ctx = { stats: statsBefore, unlocked };
+  const ctx = { stats: statsBefore, unlocked, equipment: GYM };
   let todays: Exercise[];
   if (n < STARTER_SESSIONS) todays = starterPlan(available, n, ctx).map((p) => EXERCISE_BY_ID[p.exerciseId]);
   else {

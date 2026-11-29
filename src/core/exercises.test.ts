@@ -143,6 +143,11 @@ describe('exercise library (161 moves, 12 body parts)', () => {
     expect(EXERCISE_BY_ID.bench_press.cue.toLowerCase()).toContain('spotter');
   });
 
+  it('safety: handstand moves keep the coach\'s health warning (ask a doctor)', () => {
+    expect(EXERCISE_BY_ID.wall_handstand_hold.cue.toLowerCase()).toContain('doctor');
+    expect(EXERCISE_BY_ID.handstand_push_up.cue.toLowerCase()).toContain('doctor');
+  });
+
   it('assisted machines are logged as reps (less assist = harder breaks "heavier wins")', () => {
     expect(EXERCISE_BY_ID.assisted_pull_up.metric).toBe('reps');
     expect(EXERCISE_BY_ID.assisted_dip.metric).toBe('reps');

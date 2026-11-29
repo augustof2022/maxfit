@@ -11,7 +11,15 @@ const BASE = `http://localhost:${PORT}/`;
 const OUT = 'test-results';
 mkdirSync(OUT, { recursive: true });
 
-const server = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { stdio: 'pipe', env: { ...process.env, TZ: 'Asia/Manila' } });
+const server = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { stdio: 'pipe', detached: true, env: { ...process.env, TZ: 'Asia/Manila' } });
+// Kill the whole group (npx + vite); killing npx alone leaves an orphan vite holding the port.
+const stopServer = () => {
+  try {
+    process.kill(-server.pid, 'SIGTERM');
+  } catch {
+    server.kill();
+  }
+};
 await new Promise((res, rej) => {
   server.stdout.on('data', (d) => String(d).includes('Local') && res());
   server.on('exit', () => rej(new Error('vite exited')));
@@ -31,13 +39,33 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 const shot = (n) => page.screenshot({ path: `${OUT}/${n}.png`, fullPage: true });
+const view = (n) => page.screenshot({ path: `${OUT}/${n}.png` }); // exactly the 390x844 viewport
+
+// Train body-part sections (spec 2026-11-29 §2): open a group if it is closed (the state is remembered).
+const groupHead = (name) => page.locator('.bp-head').filter({ has: page.locator('b', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$`) }) });
+async function openGroup(name) {
+  const h = groupHead(name);
+  if ((await h.getAttribute('aria-expanded')) !== 'true') await h.click();
+}
+// The card button for a move: in "This session", or else inside its body-part group.
+async function exButton(id, group) {
+  const b = page.locator(`[data-ex="${id}"] > button.ex`);
+  if ((await b.count()) === 0) await openGroup(group);
+  return b.first();
+}
 
 try {
   await page.goto(BASE);
   await page.getByRole('heading', { name: 'MaxFit' }).waitFor();
   await page.getByRole('heading', { name: 'Level 1', exact: true }).waitFor();
   check('Home loads with level 1 avatar', true);
-  check('Starter: 2 exercises unlocked', await page.getByText('2 exercises unlocked').isVisible());
+  // Real counts from the ladder (game-designer may re-tune it): every starter, and the bodyweight ones at Home (mat only).
+  const counts = await page.evaluate(async () => {
+    const { STARTER_IDS } = await import('/src/core/exercises.ts');
+    const { availableExercises } = await import('/src/core/rules.ts');
+    return { starters: STARTER_IDS.length, home: availableExercises(STARTER_IDS, ['mat']).length };
+  });
+  check(`Starter: ${counts.starters} exercises unlocked`, await page.getByText(`${counts.starters} exercises unlocked`).isVisible());
   await shot('01-home');
 
   // Week streak card (spec 2026-11-29 §1): compact view, empty state, fold check, month toggle.
@@ -59,8 +87,31 @@ try {
   // Train: location picker -> Home has no dumbbells
   await page.getByRole('button', { name: 'Start session' }).click();
   await page.getByRole('heading', { name: 'Train' }).waitFor();
-  check('Train shows only push-up and run at Home', (await page.getByText('You can do here (2)').count()) === 1);
+  check(`Train shows the ${counts.home} bodyweight moves at Home`, (await page.getByText(`You can do here (${counts.home})`).count()) === 1);
+  const heads = page.locator('.bp-head');
+  const names = await heads.locator('b').allTextContents();
+  const order = ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Forearms & grip', 'Abs & core', 'Legs', 'Glutes', 'Calves', 'Cardio', 'Stretching & mobility'];
+  check('12 body-part headers in Renz\'s order', names.join('|') === order.join('|'), names.join('|'));
+  const expanded = await heads.evaluateAll((els) => els.map((e) => e.getAttribute('aria-expanded')));
+  check('All body parts closed by default', expanded.every((x) => x === 'false'));
+  const heights = await heads.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+  check('Every header is 56 px or taller', heights.every((h) => h >= 56), `min ${Math.min(...heights)}`);
+  const dockBox = await page.getByRole('button', { name: 'Start session', exact: true }).boundingBox();
+  check('Start session (sticky dock) visible without scrolling', !!dockBox && dockBox.y >= 0 && dockBox.y + dockBox.height <= 844 - 64, dockBox ? `bottom y=${Math.round(dockBox.y + dockBox.height)}` : 'no box');
+  check('Safety line shows on Train', await page.getByText('Pain? Stop and talk to a doctor.').isVisible());
+  await view('train-groups-closed');
   await shot('02-train-pre');
+
+  await openGroup('Abs & core');
+  const abs = page.locator('#bp-core');
+  check('Abs & core opens', (await groupHead('Abs & core').getAttribute('aria-expanded')) === 'true');
+  check('Abs & core shows Dead bug and Standing knee raise', (await abs.locator('[data-ex="dead_bug"]').getByText('Dead bug').isVisible()) && (await abs.locator('[data-ex="knee_raise"]').getByText('Standing knee raise').isVisible()));
+  check('Moves show "Lv r/of"', await abs.locator('[data-ex="dead_bug"]').getByText(/^Lv \d+\/\d+$/).isVisible());
+  const teaser = abs.getByTestId('locked-teaser');
+  check('A next-locked hint with "Needs:" and a bar is visible', (await teaser.isVisible()) && (await teaser.getByText(/^Needs: /).isVisible()) && (await teaser.getByRole('progressbar').count()) === 1);
+  await groupHead('Abs & core').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await view('train-abs-open');
+  await page.evaluate(() => window.scrollTo(0, 0));
 
   // Settings: rest limit 15 s so the alarm test is quick
   await page.getByRole('button', { name: 'Settings' }).click();
@@ -73,12 +124,14 @@ try {
   await page.getByRole('button', { name: 'Train' }).click();
   await page.getByRole('button', { name: 'Start session', exact: true }).click();
   await page.getByText('Working').waitFor();
-  await page.getByRole('button', { name: /Push-up/ }).click();
+  check('"This session" lists the plan', (await page.locator('section[aria-labelledby="this-session"] [data-ex]').count()) >= 1);
+  await (await exButton('push_up', 'Chest')).click();
   check('First push-up target shown', await page.getByText('First time: try 5').isVisible());
   for (let i = 0; i < 5; i++) await page.getByRole('button', { name: 'More Reps done' }).click();
   await page.getByRole('button', { name: 'Log set + rest' }).click();
   await page.getByText('Resting').waitFor();
   check('Logging a set starts the rest timer', true);
+  check('Logged move moves up to "This session", not left in its group', (await page.locator('section[aria-labelledby="this-session"] [data-ex="push_up"]').count()) === 1 && (await page.locator('#bp-chest [data-ex="push_up"]').count()) === 0);
   await shot('04-resting');
   await page.waitForTimeout(16000);
   check('Rest alarm state after limit', await page.getByText('Rest is over. Back to work!').isVisible());
@@ -93,7 +146,7 @@ try {
   await page.getByRole('button', { name: 'Back to work' }).click();
 
   // Cardio: run / walk / rest, stop, enter km
-  await page.getByRole('button', { name: /Run \/ walk/ }).click();
+  await (await exButton('run', 'Cardio')).click();
   await page.getByRole('button', { name: 'Start run / walk' }).click();
   await page.waitForTimeout(1200);
   await page.getByRole('button', { name: '🚶 Walk' }).click();
@@ -178,13 +231,22 @@ try {
   });
   await page.getByRole('button', { name: 'Train' }).click();
   await page.getByRole('button', { name: 'Start session', exact: true }).click();
-  await page.getByRole('button', { name: /Push-up/ }).click();
+  await page.getByText('Working').waitFor();
+  // Abs: find a core move in its group and log a set of it (Renz could not find abs before).
+  await openGroup('Abs & core');
+  check('In a session, Abs & core lists Dead bug and Standing knee raise', (await page.locator('#bp-core [data-ex="dead_bug"]').count()) === 1 && (await page.locator('#bp-core [data-ex="knee_raise"]').count()) === 1);
+  await (await exButton('dead_bug', 'Abs & core')).click();
+  await page.getByRole('textbox', { name: 'Reps done', exact: true }).fill('16');
   await page.getByRole('button', { name: 'Log set + rest' }).click();
+  await page.getByText('Resting').waitFor();
+  check('Dead bug set logged and listed under "This session"', (await page.locator('section[aria-labelledby="this-session"] [data-ex="dead_bug"]').getByText('1 done').count()) === 1 && (await page.locator('#bp-core [data-ex="dead_bug"]').count()) === 0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await view('session-active');
   await page.getByRole('button', { name: 'Back to work' }).click();
   await page.getByRole('button', { name: 'Finish session' }).click();
   await page.getByRole('button', { name: 'Finish', exact: true }).click();
   await page.getByRole('heading', { name: /Session complete/ }).waitFor();
-  check('2-day streak unlocks Bodyweight squat', await page.getByText('Bodyweight squat').first().isVisible());
+  check('Dead bug 16 + 2-day streak unlocks Bird dog', await page.getByText('Bird dog').first().isVisible());
   await page.getByRole('button', { name: 'Open mystery chest' }).click();
   await shot('09-unlock');
   await page.getByRole('button', { name: 'Done' }).click();
@@ -201,6 +263,7 @@ try {
   await page.getByRole('button', { name: 'Train' }).click();
   await page.getByRole('radio', { name: /Gym/ }).click();
   await page.waitForTimeout(400);
+  if ((await page.getByRole('button', { name: 'Open all' }).count()) > 0) await page.getByRole('button', { name: 'Open all' }).click();
   const gymHasCurl = (await page.getByText('Dumbbell curl').count()) > 0;
   await page.getByRole('radio', { name: /Home/ }).click();
   await page.waitForTimeout(400);
@@ -238,7 +301,7 @@ try {
 } finally {
   check('No page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
-  server.kill();
+  stopServer();
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} checks passed`);

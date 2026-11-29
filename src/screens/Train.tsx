@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { EXERCISE_BY_ID } from '../core/exercises';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BODY_PARTS, EXERCISE_BY_ID } from '../core/exercises';
 import { equipmentName, knownEquipment } from '../core/equipment';
 import { PlaceEditor } from '../components/PlaceEditor';
 import { cardioTotals, fmtClock, inMode, totals, activeSeconds } from '../core/live';
-import { fmtPace, nextTarget, starterPlan, type ExRecord } from '../core/rules';
+import { computeRecords, fmtPace, groupByBodyPart, nextTarget, starterPlan, type ExRecord } from '../core/rules';
+import { sessionMoveIds, withoutMoves } from '../core/trainList';
+import { BodyPartList, RankDots, lvText } from '../components/BodyPartList';
 import type { Exercise, LiveMode, Session, WorkSet } from '../core/types';
 import { cancelCardio, discardSession, finishCardio, finishSession, logSet, setMode, startCardio, startSession, updateProfile, deleteSet, type SessionSummary } from '../data/repo';
 import type { Game } from '../data/useGame';
@@ -53,7 +55,11 @@ function PreSession({ game }: Props) {
   const d = game.d!;
   const [busy, setBusy] = useState(false);
   const loc = d.location;
-  const plan = starterPlan(d.available, d.stats.sessions);
+  const p = game.profile!;
+  const equipment = loc?.equipment ?? [];
+  const plan = starterPlan(d.available, d.stats.sessions, { stats: d.stats, unlocked: p.unlocked });
+  const groups = groupByBodyPart(d.available, p.unlocked, equipment, d.stats);
+  const eqName = (id: string) => equipmentName(id, game.customEquipment);
   const eqNames = knownEquipment(loc?.equipment ?? [], game.customEquipment).map((id) => equipmentName(id, game.customEquipment));
 
   const start = async () => {
@@ -94,24 +100,32 @@ function PreSession({ game }: Props) {
         </section>
       )}
 
-      <section className="card stack">
-        <h2>You can do here ({d.available.length})</h2>
-        {d.available.map((e) => {
+      <BodyPartList
+        title={`You can do here (${d.available.length})`}
+        groups={groups}
+        equipmentName={eqName}
+        renderExercise={(e) => {
           const r = d.stats.records.get(e.id);
           return (
-            <div key={e.id} className="row between">
-              <span>
-                {ICONS[e.metric]} {e.name}
+            <div key={e.id} className="bp-row" data-ex={e.id}>
+              <span className="grow stack" style={{ gap: 2 }}>
+                <span>
+                  <span aria-hidden="true">{ICONS[e.metric]} </span>
+                  {e.name}
+                </span>
+                <RankDots ex={e} />
               </span>
-              <span className="small muted num">{r ? `Record ${fmtRecord(e, r)}` : 'New'}</span>
+              {r?.bestSet ? <span className="small muted num">Best {fmtRecord(e, r)}</span> : <span className="badge new">New</span>}
             </div>
           );
-        })}
-      </section>
+        }}
+      />
 
-      <button className="btn primary big" onClick={start} disabled={busy}>
-        Start session
-      </button>
+      <div className="dock">
+        <button className="btn primary big" onClick={start} disabled={busy}>
+          Start session
+        </button>
+      </div>
     </div>
   );
 }
@@ -158,8 +172,25 @@ function ActiveSession({ game, toast, onFinished, session }: Props & { session: 
   const [confirmEnd, setConfirmEnd] = useState<'finish' | 'discard' | null>(null);
   const [busy, setBusy] = useState(false);
   const sessionSets = d.liveSets.filter((s) => s.sessionId === session.id);
-  const plan = starterPlan(d.available, d.stats.sessions).map((x) => x.exerciseId);
-  const ordered = [...d.available].sort((a, b) => Number(plan.includes(b.id)) - Number(plan.includes(a.id)));
+  // The plan is picked from records BEFORE this session, so it does not reshuffle after each set.
+  const planStats = useMemo(() => ({ ...d.stats, records: computeRecords(d.liveSets.filter((s) => s.sessionId !== session.id)) }), [d.stats, d.liveSets, session.id]);
+  const plan = starterPlan(d.available, d.stats.sessions, { stats: planStats, unlocked: p.unlocked }).map((x) => x.exerciseId);
+  const thisIds = sessionMoveIds(plan, sessionSets);
+  const more = withoutMoves(groupByBodyPart(d.available, p.unlocked, d.location?.equipment ?? [], d.stats), thisIds);
+  const card = (e: Exercise, showGroup: boolean) => (
+    <ExerciseCard
+      key={e.id}
+      ex={e}
+      rec={d.stats.records.get(e.id)}
+      sets={sessionSets.filter((s) => s.exerciseId === e.id)}
+      open={open === e.id}
+      inPlan={plan.includes(e.id)}
+      showGroup={showGroup}
+      onToggle={() => setOpen(open === e.id ? null : e.id)}
+      session={session}
+      onLogged={onLogged}
+    />
+  );
 
   useEffect(() => {
     void keepAwake(true);
@@ -250,21 +281,14 @@ function ActiveSession({ game, toast, onFinished, session }: Props & { session: 
       )}
 
       {!live.cardio && (
-        <section className="stack" aria-label="Exercises">
-          {ordered.map((e) => (
-            <ExerciseCard
-              key={e.id}
-              ex={e}
-              rec={d.stats.records.get(e.id)}
-              sets={sessionSets.filter((s) => s.exerciseId === e.id)}
-              open={open === e.id}
-              inPlan={plan.includes(e.id)}
-              onToggle={() => setOpen(open === e.id ? null : e.id)}
-              session={session}
-              onLogged={onLogged}
-            />
-          ))}
-        </section>
+        <>
+          <section className="stack" aria-labelledby="this-session">
+            <h2 id="this-session">This session</h2>
+            {thisIds.length === 0 && <p className="small muted">Pick a move from the list below. It moves up here after your first set.</p>}
+            {thisIds.map((id) => card(EXERCISE_BY_ID[id], true))}
+          </section>
+          <BodyPartList title="More exercises" groups={more} equipmentName={(id) => equipmentName(id, game.customEquipment)} renderExercise={(e) => card(e, false)} />
+        </>
       )}
 
       <div className="row">
@@ -308,7 +332,9 @@ function ActiveSession({ game, toast, onFinished, session }: Props & { session: 
   );
 }
 
-function ExerciseCard({ ex, rec, sets, open, inPlan, onToggle, session, onLogged }: { ex: Exercise; rec: ExRecord | undefined; sets: WorkSet[]; open: boolean; inPlan: boolean; onToggle: () => void; session: Session; onLogged: (m: string) => void }) {
+const GROUP_NAME = Object.fromEntries(BODY_PARTS.map((b) => [b.id, b.name]));
+
+function ExerciseCard({ ex, rec, sets, open, inPlan, showGroup, onToggle, session, onLogged }: { ex: Exercise; rec: ExRecord | undefined; sets: WorkSet[]; open: boolean; inPlan: boolean; showGroup?: boolean; onToggle: () => void; session: Session; onLogged: (m: string) => void }) {
   const target = nextTarget(ex, rec);
   const [reps, setReps] = useState(target.reps ?? 0);
   const [seconds, setSeconds] = useState(target.seconds ?? 0);
@@ -329,12 +355,20 @@ function ExerciseCard({ ex, rec, sets, open, inPlan, onToggle, session, onLogged
   };
 
   return (
-    <div className="card stack" style={inPlan ? { borderColor: 'rgba(255,122,26,.5)' } : undefined}>
+    <div className="card stack" data-ex={ex.id} style={inPlan ? { borderColor: 'rgba(255,122,26,.5)' } : undefined}>
       <button className="ex" style={{ background: 'none', border: 0, padding: 0, textAlign: 'left' }} onClick={onToggle} aria-expanded={open}>
         <span className="ico">{ICONS[ex.metric]}</span>
         <span className="grow">
           <b>{ex.name}</b> {inPlan && <span className="badge">plan</span>}
           <br />
+          {showGroup && (
+            <>
+              <span className="lvtxt">
+                {GROUP_NAME[ex.group]} · {lvText(ex)}
+              </span>
+              <br />
+            </>
+          )}
           <span className="small muted">{rec ? `Record ${fmtRecord(ex, rec)} · Last ${last ? fmtSet(ex, last) : '-'}` : 'No record yet'}</span>
         </span>
         <span className="badge num">{sets.length} done</span>

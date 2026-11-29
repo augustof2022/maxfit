@@ -508,23 +508,36 @@ export function recordParents(rule: UnlockRule): { exerciseId: string; value: nu
   return [];
 }
 
+/** Progress the plan uses to pick moves. `equipment` (optional): only count locked moves that fit this place. */
+export interface PlanContext {
+  stats: GameStats;
+  unlocked: string[];
+  equipment?: EquipmentId[];
+}
+
 /**
- * The move to train in one group (and ladder) to get closer to the next unlock: the open move here whose
- * record is closest to (but not yet at) a locked move's target. Falls back to the hardest open move.
+ * The move to train in one group (and ladder) to climb the ladder: take the easiest locked move (lowest tier)
+ * that an open move here can still unlock, and train its parent. A newly earned move that was never logged is
+ * tried first; otherwise the parent closest to its target wins. Falls back to the hardest open move.
  */
-export function frontierMove(group: BodyPart, available: Exercise[], ctx?: { stats: GameStats; unlocked: string[] }, ladder?: Ladder): Exercise | null {
+export function frontierMove(group: BodyPart, available: Exercise[], ctx?: PlanContext, ladder?: Ladder): Exercise | null {
   const here = available.filter((e) => e.group === group && (!ladder || ladderOf(e) === ladder));
   if (here.length === 0) return null;
   if (ctx) {
     const have = new Set(ctx.unlocked);
     const hereIds = new Set(here.map((e) => e.id));
-    let best: { ex: Exercise; ratio: number } | null = null;
+    let best: { ex: Exercise; tier: number; ratio: number } | null = null;
     for (const locked of EXERCISES) {
       if (locked.group !== group || have.has(locked.id) || locked.tier === 0 || locked.unlock.type === 'start') continue;
+      if (ctx.equipment && !fitsEquipment(locked, ctx.equipment)) continue;
       for (const p of recordParents(locked.unlock)) {
         if (!hereIds.has(p.exerciseId)) continue;
-        const ratio = recordValueForRule(p.exerciseId, ctx.stats) / p.value;
-        if (ratio < 1 && (!best || ratio > best.ratio)) best = { ex: EXERCISE_BY_ID[p.exerciseId], ratio };
+        const value = recordValueForRule(p.exerciseId, ctx.stats);
+        // "Try your new move": without this a new move is never picked while another one is in progress.
+        const untriedNew = value === 0 && EXERCISE_BY_ID[p.exerciseId].tier >= 2;
+        const ratio = untriedNew ? 0.999 : value / p.value;
+        if (ratio >= 1) continue;
+        if (!best || locked.tier < best.tier || (locked.tier === best.tier && ratio > best.ratio)) best = { ex: EXERCISE_BY_ID[p.exerciseId], tier: locked.tier, ratio };
       }
     }
     if (best) return best.ex;
@@ -606,9 +619,9 @@ export const STARTER_PLAN_SIZE = 3;
 /**
  * Short plan for the first 10 sessions: at most 3 moves (2 sets, 1 round for cardio), one per body part of
  * today's zone, only from what is available at this place. If a zone has too little here, it borrows from the
- * next zones. Pass `ctx` to pick, per body part, the move closest to the next unlock.
+ * next zones. Pass `ctx` (with `equipment` for this place) to pick, per body part, the move that climbs the ladder.
  */
-export function starterPlan(available: Exercise[], doneCount: number, ctx?: { stats: GameStats; unlocked: string[] }): { exerciseId: string; sets: number }[] {
+export function starterPlan(available: Exercise[], doneCount: number, ctx?: PlanContext): { exerciseId: string; sets: number }[] {
   if (doneCount >= STARTER_SESSIONS) return [];
   const picks: Exercise[] = [];
   for (let z = 0; z < ZONES.length && picks.length < STARTER_PLAN_SIZE; z++) {

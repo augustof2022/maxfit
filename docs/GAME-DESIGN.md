@@ -101,7 +101,7 @@ The tables below are generated from `src/core/exercises.ts` (2026-11-29). BW = b
 | BW 7 | Wall handstand push-up | 6 Legend | — | Wall handstand hold 30 s + Feet-up pike push-up 12 reps + 96 sessions |
 | Eq 1 | Band pull-apart | 1 Starter | Resistance band | day 1 |
 | Eq 2 | Machine shoulder press | 1 Starter | Shoulder press machine | day 1 |
-| Eq 3 | Dumbbell side raise | 2 Habit | Dumbbells | (Band pull-apart 15 reps or Machine shoulder press 12 reps or Arm circles 60 s) + 15 sessions |
+| Eq 3 | Dumbbell side raise | 2 Habit | Dumbbells | (Band pull-apart 15 reps or Machine shoulder press 12 reps or Floor Y raise 15 reps) + 15 sessions |
 | Eq 4 | Dumbbell shoulder press | 3 Builder | Dumbbells | (Dumbbell side raise 12 reps or Machine shoulder press 12 reps) + 34 sessions |
 | Eq 5 | Cable face pull | 3 Builder | Cable machine / lat pulldown | (Band pull-apart 20 reps or Reverse snow angel 15 reps) + 46 sessions |
 | Eq 6 | Barbell overhead press | 5 Advanced | Barbell + plates + Squat rack / power rack | Dumbbell shoulder press 12 reps + 70 sessions |
@@ -182,7 +182,7 @@ The tables below are generated from `src/core/exercises.ts` (2026-11-29). BW = b
 | BW 2 | Bodyweight squat | 1 Starter | — | day 1 |
 | BW 3 | Wall sit | 0 Secret | — | mystery chest only |
 | BW 4 | Reverse lunge | 2 Habit | — | Bodyweight squat 15 reps + 5 sessions |
-| BW 5 | Lunge | 3 Builder | — | Reverse lunge 20 reps + 27 sessions |
+| BW 5 | Lunge | 3 Builder | — | Reverse lunge 16 reps + 20 sessions |
 | BW 6 | Towel leg curl | 3 Builder | — | Glute bridge 20 reps + 32 sessions |
 | BW 7 | Jump squat | 4 Strong | — | Bodyweight squat 30 reps + 42 sessions |
 | BW 8 | Skater jump | 0 Secret | — | mystery chest only |
@@ -243,7 +243,7 @@ The tables below are generated from `src/core/exercises.ts` (2026-11-29). BW = b
 | BW 5 | Jumping jack | 3 Builder | — | Run in place 180 s + 35 sessions |
 | BW 6 | High knees | 3 Builder | — | Run in place 300 s + 45 sessions |
 | BW 7 | Shadow boxing | 0 Secret | — | mystery chest only |
-| BW 8 | Burpee | 4 Strong | — | Jumping jack 40 reps + Push-up 10 reps + 56 sessions |
+| BW 8 | Burpee | 4 Strong | — | (Jumping jack 30 reps or Bodyweight squat 20 reps) + (Push-up 10 reps or Knee push-up 20 reps) + 45 sessions |
 | Eq 1 | Treadmill run | 1 Starter | Treadmill | day 1 |
 | Eq 2 | Stationary bike | 1 Starter | Stationary bike | day 1 |
 | Eq 3 | Elliptical | 2 Habit | Elliptical | (Stationary bike 3 km or Treadmill run 2 km) + 15 sessions |
@@ -327,7 +327,8 @@ bonus XP, a new avatar colour, a **secret exercise**, or a **surprise challenge*
   (1 round for cardio), one per body part of today's zone, rotating every session **[Design choice]**:
   Core & cardio (core, cardio, mobility) → Push (chest, shoulders, triceps) → Legs (legs, glutes, calves) →
   Pull (back, biceps, forearms & grip). Only moves available at the place. With progress passed in, it picks
-  in each body part the move closest to the next unlock (`frontierMove`).
+  in each body part the move that climbs the ladder (`frontierMove`): the easiest locked move that fits the place
+  (pass `equipment`) comes first; a newly earned move that was never logged is tried first; then the closest record.
 - **Daily goal** in minutes (exercise + rest) starts at 10, grows by 5 after every 5 days you
   meet it, up to 45 (both settable). Rest days do not reset the count; a missed week does.
   Reason: consistency matters more than perfection (Lally et al. 2010, `docs/RESEARCH.md`).
@@ -338,7 +339,7 @@ bonus XP, a new avatar colour, a **secret exercise**, or a **surprise challenge*
 
 Pretend user [assumptions, not measured]: gym with dumbbells, barbell, bench, squat rack, pull-up bar, cable
 machine and treadmill. Starter plan for 10 sessions, then today's zone with the move closest to an unlock in
-each ladder (up to 6 moves). First set = the first target for the easiest starters, 60% of the target for other
+each ladder (up to 6 moves), chosen with `frontierMove` and the gym's equipment. First set = the first target for the easiest starters, 60% of the target for other
 moves; +8% of the target per training (steady) or +4% (casual), and for rep moves at least +1 rep (steady) or
 +0.5 (casual), because the app's target is record + 1 [guess]. Push-ups most sessions [guess, from Renz: "since I
 can do more pushups, let's add variations"]: on days with no chest move in the plan, the user also logs the chest
@@ -350,19 +351,20 @@ bodyweight move closest to its next unlock. Steady = Mon–Sat; casual = Mon, We
 | First 2 weeks | 8 unlocks in 12 sessions (1 per 1.5) | 3 in 6 sessions (1 per 2) |
 | Max unlocks in one day | 2 (0 days with 3+) | 2 (0 days with 3+) |
 | Weeks with no unlock | 0 of 13 | 0 of 13 |
-| Unlocks per week | 3, 5, 7, 5, 8, 10, 10, 8, 8, 8, 4, 5, 7 | 1, 2, 2, 3, 5, 2, 1, 4, 3, 4, 5, 3, 3 |
+| Unlocks per week | 3, 5, 7, 5, 8, 10, 10, 8, 7, 8, 4, 7, 5 | 1, 2, 2, 3, 5, 2, 1, 4, 3, 4, 3, 3, 4 |
 | Habit tier (doable here) all open | day 17 | day 33 |
-| Level 5 / Fighter | day 11 | day 22 |
+| Level 5 / Fighter | day 11 | day 24 |
 | Level 12 / Champion | day 47 | not in 90 days (level 11) |
 | Daily goal reaches 45 min | day 41 | day 82 |
 | Day 30 | level 9, 23 earned, gear up to belt | level 5, 10 earned, wristbands |
-| Day 60 | level 13, 63 earned, up to aura | level 9, 22 earned, belt |
-| Day 90 | level 17, 88 of 106 earned, crown | level 11, 38 earned, cape |
+| Day 60 | level 13, 62 earned, up to aura | level 9, 22 earned, belt |
+| Day 90 | level 17, 87 of 106 earned, crown | level 11, 37 earned, cape |
+| Lunge / Burpee | day 36 / day 87 | not by day 90 |
 | 1st bodyweight step in every group that has one | yes | yes (latest: triceps, day 47) |
 
-1st / 2nd earned **bodyweight** step per group (steady · casual): Chest 18, 47 · 36, –. Back 10, 37 · 19, 73.
+1st / 2nd earned **bodyweight** step per group (steady · casual): Chest 18, 50 · 36, –. Back 10, 37 · 19, 73.
 Shoulders 12, 40 · 24, 80. Biceps 15, – · 29, –. Triceps 24, 54 · 47, –. Forearms: no bodyweight steps.
-Abs & core 2, 6 · 5, 12. Legs 5, 37 · 10, 73. Glutes 11, 25 · 22, 50. Calves 17, 39 · 33, 78. Cardio 13, 30 ·
+Abs & core 2, 6 · 5, 12. Legs 5, 36 · 10, 73. Glutes 11, 25 · 22, 50. Calves 17, 39 · 33, 78. Cardio 13, 30 ·
 26, 59. Stretching 9, 29 · 17, 57.
 
 Chest depends on logging push-ups often: with push-ups only on Push days (every 4th session), the first chest
@@ -372,7 +374,11 @@ Tuning log (2026-11-29): the first version gave the steady user 13 unlocks in th
 about 8–10 a week after. The sessions part was then stretched (Habit 3–15, others × 1.6): now 8 in 12. A
 further × 1.25 made weeks with no unlock (steady week 4, casual weeks 7–8), so it was rolled back. PM review:
 chest was too slow (first step day 44 / never), so decline push-up went to push-up 12 + 16 sessions and archer
-push-up to (decline 12 or push-up 25) + 40 sessions (tier 4).
+push-up to (decline 12 or push-up 25) + 40 sessions (tier 4). Coach review: side raise "or" parent is now
+Floor Y raise 15 (not arm circles); Lunge = reverse lunge 16 + 20 sessions; Burpee = (jumping jack 30 or squat 20)
++ (push-up 10 or knee push-up 20) + 45 sessions. Lunge was still locked at day 90 because the plan kept training
+squats for Box step-up (no box at this gym) and never tried new moves; `frontierMove` now skips moves that do not
+fit the place, climbs the easiest locked move first, and tries a new move once.
 
 Before (2026-11-17, 38 moves): first unlock day 2; Fighter day 10 / 17; Champion day 54 / not reached;
 goal 45 min day 41 / 80; 28 of 33 (steady) and 18 of 33 (casual) unlocked after 90 days.

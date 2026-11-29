@@ -226,6 +226,18 @@ describe('habit builder', () => {
     const stats = buildStats([session(0)], [set('dead_bug', { reps: 12 }), set('knee_raise', { reps: 5 })], 0, T0);
     expect(starterPlan(avail, 0, { stats, unlocked: STARTER_IDS })[0].exerciseId).toBe('dead_bug');
     expect(frontierMove('core', avail, { stats, unlocked: STARTER_IDS })?.id).toBe('dead_bug');
+    // A newly earned move that was never logged is suggested first, even while another move is in progress.
+    const unlocked = [...STARTER_IDS, 'reverse_lunge'];
+    const legs = availableExercises(unlocked, []);
+    const st2 = buildStats([session(0)], [set('squat', { reps: 20 })], 0, T0);
+    expect(frontierMove('legs', legs, { stats: st2, unlocked })?.id).toBe('reverse_lunge');
+    const st3 = buildStats([session(0)], [set('squat', { reps: 20 }), set('reverse_lunge', { reps: 10 })], 0, T0);
+    // Easiest next rung first: Lunge (tier 3, from reverse lunge) before Jump squat (tier 4, from squat).
+    expect(frontierMove('legs', legs, { stats: st3, unlocked })?.id).toBe('reverse_lunge');
+    // With the place's equipment, moves that cannot be done here (Box step-up needs a box) do not pull the plan.
+    const st4 = buildStats([session(0)], [set('squat', { reps: 18 }), set('reverse_lunge', { reps: 10 })], 0, T0);
+    expect(frontierMove('legs', legs, { stats: st4, unlocked })?.id).toBe('squat'); // pulled by Box step-up (squat 18/20)
+    expect(frontierMove('legs', legs, { stats: st4, unlocked, equipment: [] })?.id).toBe('reverse_lunge');
   });
   it('day keys use the phone time zone', () => {
     expect(dayKey(T0)).toBe('2026-11-01');
