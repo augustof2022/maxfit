@@ -155,9 +155,9 @@ export function BodyPartList({ title, groups, renderExercise, equipmentName, sto
                   </span>
                   <span className="sr-only">, </span>
                   <span className="badge num">{g.open.length} open</span>
-                  <span className="chev" aria-hidden="true">
-                    ›
-                  </span>
+                  <svg className="chev" aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="9 6 15 12 9 18" />
+                  </svg>
                 </button>
               </h3>
               <div id={`bp-${g.part}`} className="bp-body stack" hidden={!isOpen}>

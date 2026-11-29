@@ -57,7 +57,7 @@ function PreSession({ game }: Props) {
   const loc = d.location;
   const p = game.profile!;
   const equipment = loc?.equipment ?? [];
-  const plan = starterPlan(d.available, d.stats.sessions, { stats: d.stats, unlocked: p.unlocked });
+  const plan = starterPlan(d.available, d.stats.sessions, { stats: d.stats, unlocked: p.unlocked, equipment });
   const groups = groupByBodyPart(d.available, p.unlocked, equipment, d.stats);
   const eqName = (id: string) => equipmentName(id, game.customEquipment);
   const eqNames = knownEquipment(loc?.equipment ?? [], game.customEquipment).map((id) => equipmentName(id, game.customEquipment));
@@ -174,7 +174,7 @@ function ActiveSession({ game, toast, onFinished, session }: Props & { session: 
   const sessionSets = d.liveSets.filter((s) => s.sessionId === session.id);
   // The plan is picked from records BEFORE this session, so it does not reshuffle after each set.
   const planStats = useMemo(() => ({ ...d.stats, records: computeRecords(d.liveSets.filter((s) => s.sessionId !== session.id)) }), [d.stats, d.liveSets, session.id]);
-  const plan = starterPlan(d.available, d.stats.sessions, { stats: planStats, unlocked: p.unlocked }).map((x) => x.exerciseId);
+  const plan = starterPlan(d.available, d.stats.sessions, { stats: planStats, unlocked: p.unlocked, equipment: d.location?.equipment ?? [] }).map((x) => x.exerciseId);
   const thisIds = sessionMoveIds(plan, sessionSets);
   const more = withoutMoves(groupByBodyPart(d.available, p.unlocked, d.location?.equipment ?? [], d.stats), thisIds);
   const card = (e: Exercise, showGroup: boolean) => (
