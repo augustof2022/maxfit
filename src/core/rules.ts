@@ -1,8 +1,8 @@
 // The game engine. Pure functions only (no database, no clock unless passed in),
 // so every rule can be unit-tested. See docs/GAME-DESIGN.md for the "why".
 
-import { EXERCISE_BY_ID, EXERCISES, SECRET_IDS } from './exercises';
-import type { Challenge, EquipmentId, Exercise, Session, UnlockRule, WorkSet } from './types';
+import { BODY_PARTS, EXERCISE_BY_ID, EXERCISES, SECRET_IDS, STARTER_IDS, ladderOf } from './exercises';
+import type { BodyPart, Challenge, EquipmentId, Exercise, Ladder, Session, UnlockRule, WorkSet } from './types';
 
 // ---------- dates ----------
 
@@ -75,6 +75,8 @@ export interface ExRecord {
   count: number;
   /** cardio only: fastest pace in minutes per km */
   bestPace: number | null;
+  /** Most reps in one set, any weight. Unlock records on weight_reps moves use this (kg depends on the person). */
+  bestReps: number;
 }
 
 function liveSets(sets: WorkSet[]): WorkSet[] {
@@ -114,9 +116,10 @@ export function computeRecords(sets: WorkSet[]): Map<string, ExRecord> {
   for (const s of liveSets(sets)) {
     const ex = EXERCISE_BY_ID[s.exerciseId];
     if (!ex) continue;
-    const r: ExRecord = out.get(s.exerciseId) ?? { exerciseId: s.exerciseId, best: 0, bestSet: null, last: null, count: 0, bestPace: null };
+    const r: ExRecord = out.get(s.exerciseId) ?? { exerciseId: s.exerciseId, best: 0, bestSet: null, last: null, count: 0, bestPace: null, bestReps: 0 };
     r.count++;
     r.last = s;
+    r.bestReps = Math.max(r.bestReps, s.reps ?? 0);
     if (betterThan(ex, s, r.bestSet)) {
       r.bestSet = s;
       r.best = setValue(ex, s);
@@ -238,18 +241,26 @@ export function avatarStage(level: number): number {
   return i;
 }
 
-/** Gear the avatar wears, earned by the number of unlocked exercises. */
+/** Gear the avatar wears, earned by the number of EARNED unlocks (starters do not count). Thresholds checked with `npm run balance`. */
 export const GEAR = [
-  { unlocks: 4, id: 'headband', name: 'Headband' },
-  { unlocks: 6, id: 'wristbands', name: 'Wristbands' },
-  { unlocks: 9, id: 'belt', name: 'Lifting belt' },
-  { unlocks: 13, id: 'cape', name: 'Cape' },
-  { unlocks: 18, id: 'aura', name: 'Power aura' },
-  { unlocks: 25, id: 'crown', name: 'Crown' },
+  { unlocks: 3, id: 'headband', name: 'Headband' },
+  { unlocks: 8, id: 'wristbands', name: 'Wristbands' },
+  { unlocks: 16, id: 'belt', name: 'Lifting belt' },
+  { unlocks: 28, id: 'cape', name: 'Cape' },
+  { unlocks: 45, id: 'aura', name: 'Power aura' },
+  { unlocks: 70, id: 'crown', name: 'Crown' },
 ];
 
-export function gearFor(unlockCount: number): string[] {
-  return GEAR.filter((g) => unlockCount >= g.unlocks).map((g) => g.id);
+const STARTER_SET = new Set(STARTER_IDS);
+
+/** Unlocks the player earned: everything unlocked except day-1 starters (secret chest finds count). */
+export function earnedUnlocks(unlocked: readonly string[]): number {
+  return new Set(unlocked.filter((id) => !STARTER_SET.has(id))).size;
+}
+
+export function gearFor(unlocked: readonly string[]): string[] {
+  const n = earnedUnlocks(unlocked);
+  return GEAR.filter((g) => n >= g.unlocks).map((g) => g.id);
 }
 
 // ---------- unlocks ----------
@@ -275,6 +286,18 @@ export function buildStats(sessions: Session[], sets: WorkSet[], xp: number, now
   };
 }
 
+/** The number an unlock record compares: reps in one set for weight_reps moves, else the record (reps, s, km). */
+export function recordValueForRule(exerciseId: string, st: GameStats): number {
+  const r = st.records.get(exerciseId);
+  if (!r) return 0;
+  return EXERCISE_BY_ID[exerciseId]?.metric === 'weight_reps' ? (r.bestReps ?? 0) : r.best;
+}
+
+function recordUnit(exerciseId: string): string {
+  const m = EXERCISE_BY_ID[exerciseId]?.metric;
+  return m === 'time' ? ' s' : m === 'distance' ? ' km' : ' reps';
+}
+
 /** Progress toward a rule as current / needed (needed > 0). Unlocks use bestStreak so a rule met once stays met. */
 export function ruleProgress(rule: UnlockRule, st: GameStats): { current: number; needed: number } {
   switch (rule.type) {
@@ -291,7 +314,7 @@ export function ruleProgress(rule: UnlockRule, st: GameStats): { current: number
     case 'totalMinutes':
       return { current: st.totalMinutes, needed: rule.minutes };
     case 'record':
-      return { current: st.records.get(rule.exerciseId)?.best ?? 0, needed: rule.value };
+      return { current: recordValueForRule(rule.exerciseId, st), needed: rule.value };
     case 'all': {
       // progress = the weakest part
       let worst = { current: 1, needed: 1 };
@@ -336,8 +359,8 @@ export function describeRule(rule: UnlockRule): string {
       return `Train ${rule.minutes} minutes in total`;
     case 'record': {
       const ex = EXERCISE_BY_ID[rule.exerciseId];
-      const unit = ex?.metric === 'time' ? 's' : ex?.metric === 'distance' ? ' km' : ex?.metric === 'weight_reps' ? ' kg' : ' reps';
-      return `${ex?.name ?? rule.exerciseId} record: ${rule.value}${unit}`;
+      const inOneSet = ex?.metric === 'weight_reps' ? ' in one set' : '';
+      return `${ex?.name ?? rule.exerciseId} record: ${rule.value}${recordUnit(rule.exerciseId)}${inOneSet}`;
     }
     case 'all':
       return rule.rules.map(describeRule).join(' + ');
@@ -346,10 +369,55 @@ export function describeRule(rule: UnlockRule): string {
   }
 }
 
-/** Exercises whose rule is met now but are not yet in `unlocked`. Unlocks never re-lock. */
-export function newUnlocks(unlocked: string[], st: GameStats): string[] {
+/**
+ * Short hint for the Train screen (spec 2.4): "Knee push-up 15 reps + 6 sessions".
+ * `all` parts join with " + ", `any` parts with " or "; a nested group gets brackets.
+ */
+export function unlockNeedsText(rule: UnlockRule, nested = false): string {
+  switch (rule.type) {
+    case 'start':
+      return 'Open from day 1';
+    case 'secret':
+      return 'Mystery chest only';
+    case 'streak':
+      return `${rule.days} days in a row`;
+    case 'sessions':
+      return `${rule.count} session${rule.count === 1 ? '' : 's'}`;
+    case 'level':
+      return `level ${rule.level}`;
+    case 'totalMinutes':
+      return `${rule.minutes} min in total`;
+    case 'record':
+      return `${EXERCISE_BY_ID[rule.exerciseId]?.name ?? rule.exerciseId} ${rule.value}${recordUnit(rule.exerciseId)}`;
+    case 'all':
+    case 'any': {
+      const text = rule.rules.map((r) => unlockNeedsText(r, true)).join(rule.type === 'all' ? ' + ' : ' or ');
+      return nested && rule.rules.length > 1 ? `(${text})` : text;
+    }
+  }
+}
+
+/**
+ * Pacing guard [Design choice]: at most this many rule unlocks per finished session. Extra moves whose rule is
+ * met wait for the next session (every rule only ever goes from "not met" to "met", so nothing is lost).
+ * Mystery-chest secrets are extra. Proved with `npm run balance` (no day with 3+ unlocks).
+ */
+export const MAX_UNLOCKS_PER_SESSION = 2;
+
+const GROUP_ORDER = new Map(BODY_PARTS.map((b, i) => [b.id, i]));
+
+/**
+ * Exercises whose rule is met now but are not yet in `unlocked`, easiest first (tier, then body-part order,
+ * then rank), at most `limit`. Starters are not "new unlocks": they are open from day 1 (see ensureStarters).
+ * Unlocks never re-lock.
+ */
+export function newUnlocks(unlocked: string[], st: GameStats, limit = MAX_UNLOCKS_PER_SESSION): string[] {
+  if (limit <= 0) return [];
   const have = new Set(unlocked);
-  return EXERCISES.filter((e) => !have.has(e.id) && e.unlock.type !== 'secret' && ruleMet(e.unlock, st)).map((e) => e.id);
+  return EXERCISES.filter((e) => !have.has(e.id) && e.unlock.type !== 'secret' && e.unlock.type !== 'start' && ruleMet(e.unlock, st))
+    .sort((a, b) => a.tier - b.tier || (GROUP_ORDER.get(a.group) ?? 0) - (GROUP_ORDER.get(b.group) ?? 0) || a.rank - b.rank)
+    .slice(0, limit)
+    .map((e) => e.id);
 }
 
 /** Locked, non-secret exercises closest to unlocking first. */
@@ -372,6 +440,96 @@ export function fitsEquipment(ex: Exercise, equipment: EquipmentId[]): boolean {
 export function availableExercises(unlocked: string[], equipment: EquipmentId[]): Exercise[] {
   const have = new Set(unlocked);
   return EXERCISES.filter((e) => have.has(e.id) && fitsEquipment(e, equipment));
+}
+
+// ---------- body-part groups (Train screen, spec 2.3-2.4) ----------
+
+export interface NextUnlock {
+  exercise: Exercise;
+  /** Hint, e.g. "Knee push-up 15 reps + 6 sessions" */
+  text: string;
+  current: number;
+  needed: number;
+  /** Rule already met; it opens when the next session ends (pacing cap). */
+  ready: boolean;
+}
+
+export interface BodyPartGroup {
+  part: BodyPart;
+  name: string;
+  /** Open moves that fit this place: bodyweight ladder first, then equipment, each easiest first. */
+  open: Exercise[];
+  /** Non-secret moves in this group in the whole library. */
+  of: number;
+  /** The locked move here that is closest to opening (then the easiest). Null if none fits this place. */
+  next: NextUnlock | null;
+  /** Only when nothing is open here: equipment the easiest move of this group needs that the place lacks. */
+  missingEquipment: EquipmentId[];
+}
+
+function byLadderThenRank(a: Exercise, b: Exercise): number {
+  return (ladderOf(a) === 'bodyweight' ? 0 : 1) - (ladderOf(b) === 'bodyweight' ? 0 : 1) || a.rank - b.rank;
+}
+
+/** Train screen helper: per body part, open moves sorted by rank, and the next locked move with progress. */
+export function groupByBodyPart(available: Exercise[], unlocked: string[], equipment: EquipmentId[], stats: GameStats): BodyPartGroup[] {
+  const have = new Set(unlocked);
+  return BODY_PARTS.map(({ id, name }) => {
+    const all = EXERCISES.filter((e) => e.group === id);
+    const open = available.filter((e) => e.group === id).sort(byLadderThenRank);
+    const locked = all
+      .filter((e) => !have.has(e.id) && e.tier !== 0 && e.unlock.type !== 'start' && fitsEquipment(e, equipment))
+      .map((e) => {
+        const p = ruleProgress(e.unlock, stats);
+        return { exercise: e, text: unlockNeedsText(e.unlock), current: p.current, needed: p.needed, ready: ruleMet(e.unlock, stats), ratio: Math.min(1, p.current / p.needed) };
+      })
+      .sort((a, b) => Number(b.ready) - Number(a.ready) || b.ratio - a.ratio || a.exercise.tier - b.exercise.tier || byLadderThenRank(a.exercise, b.exercise));
+    const top = locked[0];
+    let missingEquipment: EquipmentId[] = [];
+    if (open.length === 0) {
+      const easiest = all.filter((e) => e.tier !== 0 && !fitsEquipment(e, equipment)).sort((a, b) => a.tier - b.tier || a.rank - b.rank)[0];
+      missingEquipment = easiest ? easiest.equipment.filter((q) => !equipment.includes(q)) : [];
+    }
+    return {
+      part: id,
+      name,
+      open,
+      of: all.filter((e) => e.tier !== 0).length,
+      next: top ? { exercise: top.exercise, text: top.text, current: top.current, needed: top.needed, ready: top.ready } : null,
+      missingEquipment,
+    };
+  });
+}
+
+/** Exercise ids named in the record parts of a rule. */
+export function recordParents(rule: UnlockRule): { exerciseId: string; value: number }[] {
+  if (rule.type === 'record') return [{ exerciseId: rule.exerciseId, value: rule.value }];
+  if (rule.type === 'all' || rule.type === 'any') return rule.rules.flatMap(recordParents);
+  return [];
+}
+
+/**
+ * The move to train in one group (and ladder) to get closer to the next unlock: the open move here whose
+ * record is closest to (but not yet at) a locked move's target. Falls back to the hardest open move.
+ */
+export function frontierMove(group: BodyPart, available: Exercise[], ctx?: { stats: GameStats; unlocked: string[] }, ladder?: Ladder): Exercise | null {
+  const here = available.filter((e) => e.group === group && (!ladder || ladderOf(e) === ladder));
+  if (here.length === 0) return null;
+  if (ctx) {
+    const have = new Set(ctx.unlocked);
+    const hereIds = new Set(here.map((e) => e.id));
+    let best: { ex: Exercise; ratio: number } | null = null;
+    for (const locked of EXERCISES) {
+      if (locked.group !== group || have.has(locked.id) || locked.tier === 0 || locked.unlock.type === 'start') continue;
+      for (const p of recordParents(locked.unlock)) {
+        if (!hereIds.has(p.exerciseId)) continue;
+        const ratio = recordValueForRule(p.exerciseId, ctx.stats) / p.value;
+        if (ratio < 1 && (!best || ratio > best.ratio)) best = { ex: EXERCISE_BY_ID[p.exerciseId], ratio };
+      }
+    }
+    if (best) return best.ex;
+  }
+  return [...here].sort((a, b) => b.tier - a.tier || b.rank - a.rank || byLadderThenRank(a, b))[0];
 }
 
 // ---------- habit builder ----------
@@ -432,9 +590,34 @@ export function habitTarget(sessions: Session[], base = 10, cap = 45, step = 5, 
 /** First 10 sessions = starter mode: a short plan of few exercises to build the habit. */
 export const STARTER_SESSIONS = 10;
 
-export function starterPlan(available: Exercise[], doneCount: number): { exerciseId: string; sets: number }[] {
+/**
+ * Body-part rotation [Design choice]: one zone per session, so every body part comes round every 4 sessions.
+ * Core first because Renz asked for abs; run (a brief starter) is in it, push-up is in the next one.
+ */
+export const ZONES: { name: string; groups: BodyPart[] }[] = [
+  { name: 'Core & cardio', groups: ['core', 'cardio', 'mobility'] },
+  { name: 'Push', groups: ['chest', 'shoulders', 'triceps'] },
+  { name: 'Legs', groups: ['legs', 'glutes', 'calves'] },
+  { name: 'Pull', groups: ['back', 'biceps', 'forearms_grip'] },
+];
+
+export const STARTER_PLAN_SIZE = 3;
+
+/**
+ * Short plan for the first 10 sessions: at most 3 moves (2 sets, 1 round for cardio), one per body part of
+ * today's zone, only from what is available at this place. If a zone has too little here, it borrows from the
+ * next zones. Pass `ctx` to pick, per body part, the move closest to the next unlock.
+ */
+export function starterPlan(available: Exercise[], doneCount: number, ctx?: { stats: GameStats; unlocked: string[] }): { exerciseId: string; sets: number }[] {
   if (doneCount >= STARTER_SESSIONS) return [];
-  const picks = [...available].sort((a, b) => b.tier - a.tier).slice(0, 3);
+  const picks: Exercise[] = [];
+  for (let z = 0; z < ZONES.length && picks.length < STARTER_PLAN_SIZE; z++) {
+    for (const g of ZONES[(doneCount + z) % ZONES.length].groups) {
+      if (picks.length >= STARTER_PLAN_SIZE) break;
+      const m = frontierMove(g, available, ctx);
+      if (m && !picks.includes(m)) picks.push(m);
+    }
+  }
   return picks.map((e) => ({ exerciseId: e.id, sets: e.metric === 'distance' ? 1 : 2 }));
 }
 

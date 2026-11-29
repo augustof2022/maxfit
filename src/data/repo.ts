@@ -20,6 +20,7 @@ import {
   sessionXp,
   totalXp,
   XP,
+  MAX_UNLOCKS_PER_SESSION,
   type ChestReward,
 } from '../core/rules';
 import type { EquipmentCategory, EquipmentId, LiveMode, Location, Profile, Session, Settings, WeightEntry, WorkSet } from '../core/types';
@@ -331,7 +332,8 @@ export async function finishSession(id: string): Promise<SessionSummary> {
     else if (chest.kind === 'challenge') challenge = chest.challenge;
 
     // Level-ups can open level-based unlocks too.
-    const more = newUnlocks(unlocked, buildStats(sessionsAfter, sets, xpBefore + xp, now));
+    // Same pacing cap for the whole session: only what is left of MAX_UNLOCKS_PER_SESSION.
+    const more = newUnlocks(unlocked, buildStats(sessionsAfter, sets, xpBefore + xp, now), MAX_UNLOCKS_PER_SESSION - unlockedNow.length);
     unlocked = [...unlocked, ...more];
 
     finished.xpEarned = xp;

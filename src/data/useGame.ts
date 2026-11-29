@@ -28,7 +28,7 @@ export function useGame() {
       xpInto: lp.into,
       xpNeed: lp.need,
       stage: avatarStage(lp.level),
-      gear: gearFor(profile.unlocked.length),
+      gear: gearFor(profile.unlocked),
       goalMin: habitTarget(sessions, profile.habitBaseMin, profile.habitCapMin),
       week: dailyTotals(sessions, 7, now),
       active,

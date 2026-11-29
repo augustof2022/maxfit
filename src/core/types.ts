@@ -28,10 +28,29 @@ export type UnlockRule =
   | { type: 'sessions'; count: number }
   | { type: 'level'; level: number }
   | { type: 'totalMinutes'; minutes: number }
+  /** Best single set of that exercise. For a `weight_reps` exercise the value is REPS in one set (any weight), because kg depends on the person. */
   | { type: 'record'; exerciseId: string; value: number }
   | { type: 'all'; rules: UnlockRule[] }
   | { type: 'any'; rules: UnlockRule[] }
   | { type: 'secret' }; // only from a mystery chest
+
+/** The 12 body-part groups (Renz, 2026-11-29). Display names and order: BODY_PARTS in exercises.ts. */
+export type BodyPart =
+  | 'chest'
+  | 'back'
+  | 'shoulders'
+  | 'biceps'
+  | 'triceps'
+  | 'forearms_grip'
+  | 'core'
+  | 'legs'
+  | 'glutes'
+  | 'calves'
+  | 'cardio'
+  | 'mobility';
+
+/** Each group has two ladders: bodyweight (no equipment) and equipment. */
+export type Ladder = 'bodyweight' | 'equipment';
 
 export interface Exercise {
   id: string;
@@ -40,6 +59,10 @@ export interface Exercise {
   /** All of these must be at the location. Empty = bodyweight, works anywhere. */
   equipment: EquipmentId[];
   muscles: string[];
+  /** Body-part group. */
+  group: BodyPart;
+  /** 1 = easiest in its ladder (bodyweight or equipment) inside its group. Secret moves keep a rank for ordering only. */
+  rank: number;
   /** 0 = secret, 1 = starter ... 6 = legend */
   tier: number;
   unlock: UnlockRule;
