@@ -10,3 +10,5 @@
 | Q7 | 2026-11-17 | Several short sessions in one day each count toward session unlocks and chests | Unlock speed | **Answered 2026-11-17:** yes |
 | Q5 | 2026-11-17 | Is the repo public or private? GitHub Pages for a private repo needs a paid plan | Decides how you open the web app on your phone | Open |
 | Q8 | 2026-11-17 | The repo's default branch on GitHub is still the work branch. Switch it to `main`? (GitHub → Settings → General → Default branch) | New sessions and PRs start from main | Open |
+| Q9 | 2026-11-29 | If you change "a week counts at N days", should past weeks be re-checked with the new N? (Your week streak can drop.) | Week streak number | **PM default (2026-11-29): yes, re-check.** Waiting for Renz |
+| Q10 | 2026-11-29 | Your first week may start mid-week. Should it need only the days left in that week? | A new user's first week would show "missed" | **PM default: yes.** Waiting for Renz |
