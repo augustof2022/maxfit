@@ -57,3 +57,20 @@ WHO general cut-offs (Renz said, 2026-11-17).
 | Capacitor Local Notifications can schedule by weekday/hour/minute (`schedule.on`) and `allowWhileIdle` | `node_modules/@capacitor/local-notifications/dist/esm/definitions.d.ts` (opened) |
 | The plugin declares POST_NOTIFICATIONS, SCHEDULE_EXACT_ALARM, RECEIVE_BOOT_COMPLETED, WAKE_LOCK | `node_modules/@capacitor/local-notifications/android/src/main/AndroidManifest.xml` (opened) |
 | Web apps cannot fire scheduled alarms when closed; MaxFit's web build shows reminders only while open | **[Design choice]** based on the above; Android app used for real alarms |
+
+## 6. Exercise library (added 2026-11-29 by fitness-coach, for `docs/EXERCISE-LIBRARY.md`)
+
+Page fetches were blocked in this session (pubmed, unm.edu, nhs.uk, who.int could not be reached).
+Every row below is **search only**: the facts come from web-search summaries of the source. Re-check by opening the page.
+
+| Key | Fact used | Where | Source | Status |
+|---|---|---|---|---|
+| S1 | Novices: loads of about 8–12 RM, 2–3 days a week; raise the demand step by step | Rep-based unlock targets (~15 reps on the parent, 12 for weight_reps) | ACSM 2009 position stand — [PubMed 19204579](https://pubmed.ncbi.nlm.nih.gov/19204579/) (see section 2) | Search only. The 15-rep unlock target itself is **[My suggestion]** |
+| S2 | Static stretch hold 10–30 s for most adults (30–60 s for older adults); 2–4 repeats | Mobility group: `time` metric, 30 s unlock target | Garber et al., ACSM position stand, *Med Sci Sports Exerc* 2011;43(7):1334–59, DOI 10.1249/MSS.0b013e318213fefb — [PubMed 21694556](https://pubmed.ncbi.nlm.nih.gov/21694556/); ACSM blog 2021 [acsm.org](https://www.acsm.org/blog-detail/acsm-certified-blog/2021/03/18/stretching-and-flexibility-guidelines-update) | Search only |
+| S3 | Progressive push-up variations (calisthenics) improved upper-body strength (bench 1RM and push-up progression) in a 4-week RCT; no significant muscle-thickness change | Push-up ladder; "harder variation" unlock idea | Kotarsky et al., *J Strength Cond Res* 2018 — [PubMed 29466268](https://pubmed.ncbi.nlm.nih.gov/29466268/) | Search only |
+| S4 | Bench press and elastic-band push-ups at similar muscle activity gave similar strength gains (trained students) | Push-up record can help unlock bench press | Calatayud et al., *J Strength Cond Res* 2015 — [PubMed 24983847](https://pubmed.ncbi.nlm.nih.gov/24983847/) | Search only |
+| S5 | Feet-raised push-ups gave the highest hand force; hands-raised and knee push-ups the lowest | Order: wall/incline → knee → push-up → decline | Wurm, Ebben et al. 2011, "Kinetic analysis of several variations of push-ups", ISBS proceedings — [ojs.ub.uni-konstanz.de](https://ojs.ub.uni-konstanz.de/cpa/article/view/4457) | Search only (exact % of body mass not seen) |
+| S6 | Low-load core work (modified curl-up, side plank, bird dog: the "McGill Big 3") as a back-friendly base | Core starters are dead bug / knee raise; bird dog and side plank early; sit-ups later | McGill, "Core training: evidence translating to better performance and injury prevention", *Strength Cond J* 2010;32(3):33–46; Big 3 details from secondary pages, e.g. [MUSC Health](https://muschealth.org/content-hub/News/2022/12/20/the-big-three) | Search only. Hold times differ between secondary pages; not used as numbers |
+| S7 | Couch to 5K: 9 weeks, 3 runs a week; week 1 = 1 min run + 90 s walk, repeated | Cardio starts with run/walk | NHS — [nhs.uk Couch to 5K plan](https://www.nhs.uk/better-health/get-active/get-running-with-couch-to-5k/couch-to-5k-running-plan) | Search only |
+| S8 | Adults: 150–300 min moderate aerobic activity a week, plus muscle-strengthening for all major muscle groups on 2+ days | Every body part gets a ladder | WHO 2020 guidelines, Bull et al., *Br J Sports Med* 2020 — [bjsm.bmj.com](https://bjsm.bmj.com/content/54/24/1451) | Search only |
+| — | Exact parents, record targets (15 reps, 30–60 s holds, km targets) and the rank order inside each ladder (except push-ups, S5) | All ladders | **[My suggestion]** (coaching judgment; game-designer sets final numbers) | Not a sourced fact |

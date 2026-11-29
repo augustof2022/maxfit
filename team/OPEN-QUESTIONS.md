@@ -12,3 +12,4 @@
 | Q8 | 2026-11-17 | The repo's default branch on GitHub is still the work branch. Switch it to `main`? (GitHub → Settings → General → Default branch) | New sessions and PRs start from main | Open |
 | Q9 | 2026-11-29 | If you change "a week counts at N days", should past weeks be re-checked with the new N? (Your week streak can drop.) | Week streak number | **PM default (2026-11-29): yes, re-check.** Waiting for Renz |
 | Q10 | 2026-11-29 | Your first week may start mid-week. Should it need only the days left in that week? | A new user's first week would show "missed" | **PM default: yes.** Waiting for Renz |
+| Q11 | 2026-11-29 | OK with the PM defaults on the exercise library? (push-up stays a starter; easier versions open too; squat rack needed for barbell squat/overhead press; assisted machines count reps; household items = bodyweight) | Ladder and safety | **PM defaults applied.** Waiting for Renz |
