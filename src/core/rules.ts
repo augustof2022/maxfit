@@ -1,8 +1,9 @@
 // The game engine. Pure functions only (no database, no clock unless passed in),
 // so every rule can be unit-tested. See docs/GAME-DESIGN.md for the "why".
 
-import { BODY_PARTS, EXERCISE_BY_ID, EXERCISES, SECRET_IDS, STARTER_IDS, ladderOf } from './exercises';
-import type { BodyPart, Challenge, EquipmentId, Exercise, Ladder, Session, UnlockRule, WorkSet } from './types';
+import { EXERCISE_BY_ID, EXERCISES, SECRET_IDS } from './exercises';
+import { ANY, beatFor, beats, defaultBeat, fmtLevel, fmtValues, hasValue, levelOf, lowerWins, mainMeasure, MEASURES, measuresFor, measureValue } from './measures';
+import type { Beat, Challenge, EquipmentId, Exercise, Focus, Goal, Measure, Session, UnlockRule, WorkSet } from './types';
 
 // ---------- dates ----------
 
@@ -68,42 +69,33 @@ export function bestStreak(sessions: Session[]): number {
 
 export interface ExRecord {
   exerciseId: string;
-  /** The single number used for unlocks and "beat this". reps, seconds, kg or km. */
+  /** Best value of the exercise's main measure (reps, seconds, km or kg). Used for unlocks and challenges. */
   best: number;
+  /** Best value of each measure on its own. */
+  bests: Partial<Record<Measure, number>>;
+  /**
+   * The benchmark ("the record"). Mode any: the first set, then each set that beat it (rule A).
+   * Mode same: the best set at the level (weight / distance) of the latest set.
+   */
   bestSet: WorkSet | null;
+  /** How this exercise is beaten. */
+  beat: Beat;
+  /** Mode same: best set per level (kg or km). */
+  levels: Map<number, WorkSet>;
+  /** Mode same: the heaviest weight / longest distance ever logged. */
+  maxLevel: number;
   last: WorkSet | null;
   count: number;
   /** cardio only: fastest pace in minutes per km */
   bestPace: number | null;
-  /** Most reps in one set, any weight. Unlock records on weight_reps moves use this (kg depends on the person). */
-  bestReps: number;
 }
+
+/** Which measures to use for an exercise (the user's choice or the default). */
+export type MeasuresOf = (ex: Exercise) => Measure[];
+export const defaultMeasuresOf: MeasuresOf = (ex) => ex.measures;
 
 function liveSets(sets: WorkSet[]): WorkSet[] {
   return sets.filter((s) => !s.deleted).sort((a, b) => a.at - b.at);
-}
-
-/** The value a set scores for its exercise's metric. */
-export function setValue(ex: Exercise, s: WorkSet): number {
-  switch (ex.metric) {
-    case 'reps':
-      return s.reps ?? 0;
-    case 'time':
-      return s.seconds ?? 0;
-    case 'weight_reps':
-      return s.weightKg ?? 0;
-    case 'distance':
-      return s.distanceKm ?? 0;
-  }
-}
-
-/** Is set `a` better than set `b` for this exercise? Weight: heavier wins, then more reps. */
-export function betterThan(ex: Exercise, a: WorkSet, b: WorkSet | null): boolean {
-  if (!b) return setValue(ex, a) > 0;
-  const va = setValue(ex, a);
-  const vb = setValue(ex, b);
-  if (ex.metric === 'weight_reps' && va === vb) return (a.reps ?? 0) > (b.reps ?? 0);
-  return va > vb;
 }
 
 export function pace(s: WorkSet): number | null {
@@ -111,24 +103,71 @@ export function pace(s: WorkSet): number | null {
   return s.durationSec / 60 / s.distanceKm;
 }
 
-export function computeRecords(sets: WorkSet[]): Map<string, ExRecord> {
-  const out = new Map<string, ExRecord>();
+export type BeatOf = (ex: Exercise) => Beat;
+export const defaultBeatOf: BeatOf = (ex) => defaultBeat(ex);
+
+/**
+ * One walk through the sets in time order: records and which sets were records (PRs).
+ * Mode any (rule A): a set beats the benchmark when one number is better and none worse.
+ * Mode same: records per level. A set is a record when it beats the best at its own weight / distance,
+ * or when it is the first set at a weight heavier than ever (a new weight). The first set at a new
+ * lighter weight or a new distance just starts that level's record (so dropping the weight cannot farm records).
+ */
+function walk(sets: WorkSet[], measuresOf: MeasuresOf, beatOf: BeatOf) {
+  const records = new Map<string, ExRecord>();
+  const flags = new Map<string, boolean>();
   for (const s of liveSets(sets)) {
     const ex = EXERCISE_BY_ID[s.exerciseId];
     if (!ex) continue;
-    const r: ExRecord = out.get(s.exerciseId) ?? { exerciseId: s.exerciseId, best: 0, bestSet: null, last: null, count: 0, bestPace: null, bestReps: 0 };
+    const ms = measuresOf(ex);
+    const bt = beatOf(ex);
+    const r: ExRecord = records.get(s.exerciseId) ?? { exerciseId: s.exerciseId, best: 0, bests: {}, bestSet: null, last: null, count: 0, bestPace: null, beat: bt, levels: new Map(), maxLevel: 0 };
+    let isPR = false;
+    if (bt.kind === 'same') {
+      let lvl = levelOf(bt, s)!;
+      // Sprints logged before distances existed (no distance) count as the old 100 m.
+      if (bt.fixed === 'distance' && lvl === 0 && s.exerciseId === 'sprint_100m') lvl = 0.1;
+      const prev = r.levels.get(lvl);
+      if (prev) {
+        isPR = beats([bt.beat], s, prev);
+        if (isPR) r.levels.set(lvl, s);
+      } else if (hasValue([bt.beat], s)) {
+        isPR = bt.fixed === 'weight' && r.count > 0 && lvl > r.maxLevel;
+        r.levels.set(lvl, s);
+      }
+      // Only a real set (beaten number above 0) can raise the heaviest-weight mark.
+      if (lvl > r.maxLevel && hasValue([bt.beat], s)) r.maxLevel = lvl;
+      r.bestSet = r.levels.get(lvl) ?? r.bestSet;
+    } else if (r.bestSet) {
+      isPR = beats(ms, s, r.bestSet);
+      if (isPR) r.bestSet = s;
+    } else if (hasValue(ms, s)) {
+      r.bestSet = s;
+    }
+    flags.set(s.id, isPR);
     r.count++;
     r.last = s;
-    r.bestReps = Math.max(r.bestReps, s.reps ?? 0);
-    if (betterThan(ex, s, r.bestSet)) {
-      r.bestSet = s;
-      r.best = setValue(ex, s);
+    for (const m of MEASURES) {
+      const v = measureValue(s, m.id);
+      if (v <= 0) continue;
+      const cur = r.bests[m.id];
+      if (cur === undefined || (lowerWins(m.id) ? v < cur : v > cur)) r.bests[m.id] = v;
     }
+    r.best = r.bests[mainMeasure(ex)] ?? 0;
     const p = pace(s);
     if (p !== null && (r.bestPace === null || p < r.bestPace)) r.bestPace = p;
-    out.set(s.exerciseId, r);
+    records.set(s.exerciseId, r);
   }
-  return out;
+  return { records, flags };
+}
+
+export function computeRecords(sets: WorkSet[], measuresOf: MeasuresOf = defaultMeasuresOf, beatOf: BeatOf = defaultBeatOf): Map<string, ExRecord> {
+  return walk(sets, measuresOf, beatOf).records;
+}
+
+/** Which sets are records. Used when logging, and again after an edit or delete. */
+export function prFlags(sets: WorkSet[], measuresOf: MeasuresOf = defaultMeasuresOf, beatOf: BeatOf = defaultBeatOf): Map<string, boolean> {
+  return walk(sets, measuresOf, beatOf).flags;
 }
 
 /** What to aim for next set: always "beat the record by a little" (progressive overload). */
@@ -141,36 +180,159 @@ export interface Target {
 }
 
 export const REP_RANGE = { low: 8, high: 12 };
+
+/**
+ * Targets per goal for resistance moves (exercise-scientist, round 2; grades and sources in
+ * docs/research/EXERCISE-LADDER.md section C). Muscle/strength reps, sets and rest: grade A.
+ * Stamina and lose_weight numbers, set counts and the 25-rep cap: [Design choice].
+ */
+export const GOAL_TARGETS: Record<Goal, { low: number; high: number; sets: number; restSec: number; label: string }> = {
+  strength: { low: 5, high: 8, sets: 3, restSec: 120, label: 'Get stronger' },
+  muscle: { low: 8, high: 12, sets: 3, restSec: 90, label: 'Build muscle' },
+  lean: { low: 8, high: 12, sets: 3, restSec: 90, label: 'Get lean' },
+  stamina: { low: 15, high: 25, sets: 2, restSec: 60, label: 'Stamina' },
+  lose_weight: { low: 10, high: 15, sets: 2, restSec: 60, label: 'Lose weight' },
+};
+export const GOAL_ORDER: Goal[] = ['strength', 'muscle', 'lean', 'stamina', 'lose_weight'];
+
+/**
+ * Which goal sets the numbers for this exercise: the first picked goal (in GOAL_ORDER) that the exercise
+ * also serves; else the first picked goal; else none (default 8-12 reps, 90 s). Research, round 2, section C.
+ */
+export function goalFor(ex: Exercise | null, goals: Goal[] = []): Goal | null {
+  const picked = GOAL_ORDER.filter((g) => goals.includes(g));
+  if (!picked.length) return null;
+  return (ex && picked.find((g) => ex.goals.includes(g))) ?? picked[0];
+}
+
+/** Suggested rest between sets for the whole profile (its first goal in GOAL_ORDER). */
+export function suggestedRestSec(goals: Goal[] = []): number | null {
+  const g = goalFor(null, goals);
+  return g ? GOAL_TARGETS[g].restSec : null;
+}
 export const WEIGHT_STEP_KG = 2.5;
 
-export function nextTarget(ex: Exercise, rec: ExRecord | undefined): Target {
+function asSet(t: Target): Partial<WorkSet> {
+  return { reps: t.reps, seconds: t.seconds, weightKg: t.weightKg, distanceKm: t.distanceKm };
+}
+
+/**
+ * The number to beat. Under rule A a target raises ONE measure a little and keeps the others,
+ * so it always counts as a beat. Weight + reps: add reps up to the top of the range, then add
+ * weight and keep the reps (see docs/RESEARCH.md, progression).
+ */
+export function nextTarget(ex: Exercise, rec: ExRecord | undefined, ms: Measure[] = ex.measures, goals: Goal[] = [], beat: Beat = ANY, atLevel?: number): Target {
+  const has = (m: Measure) => ms.includes(m);
+  const g = goalFor(ex, goals);
+  const RANGE = g ? { low: GOAL_TARGETS[g].low, high: GOAL_TARGETS[g].high } : REP_RANGE;
+  if (beat.kind === 'same') return sameTarget(beat, rec, RANGE, atLevel);
   const b = rec?.bestSet;
-  switch (ex.metric) {
-    case 'reps': {
-      const reps = b ? (b.reps ?? 0) + 1 : 5;
-      return { reps, label: b ? `Beat ${b.reps}: do ${reps}` : 'First time: try 5, or as many as you can' };
-    }
-    case 'time': {
-      const seconds = b ? (b.seconds ?? 0) + 5 : 20;
-      return { seconds, label: b ? `Beat ${b.seconds}s: hold ${seconds}s` : 'First time: try 20 seconds' };
-    }
-    case 'weight_reps': {
-      if (!b) return { weightKg: 0, reps: REP_RANGE.low, label: `First time: pick a weight you can lift ${REP_RANGE.low}-${REP_RANGE.high} times` };
-      // Double progression: add reps up to the top of the range, then add weight and drop back.
-      if ((b.reps ?? 0) >= REP_RANGE.high) {
-        const w = round1((b.weightKg ?? 0) + WEIGHT_STEP_KG);
-        return { weightKg: w, reps: REP_RANGE.low, label: `Level up: ${w} kg x ${REP_RANGE.low}` };
-      }
-      const reps = (b.reps ?? 0) + 1;
-      return { weightKg: b.weightKg, reps, label: `Beat ${b.weightKg} kg x ${b.reps}: do ${reps} reps` };
-    }
-    case 'distance': {
-      if (!b) return { distanceKm: 1, label: 'First time: run or walk 1 km' };
-      const d = round1((b.distanceKm ?? 0) + 0.1);
-      const p = rec?.bestPace;
-      return { distanceKm: d, label: `Beat ${b.distanceKm} km: go ${d} km${p ? ` or beat ${fmtPace(p)}/km` : ''}` };
-    }
+  if (!b) {
+    const t: Target = { label: '' };
+    if (has('weight')) t.weightKg = 0;
+    if (has('reps')) t.reps = has('weight') ? RANGE.low : 5;
+    if (has('distance')) t.distanceKm = 1;
+    if (has('time') && !has('distance')) t.seconds = 20;
+    const bits: string[] = [];
+    if (has('speed')) bits.push('go all out once and log your time; that is the time to beat');
+    if (has('weight')) bits.push(`pick a weight you can lift ${RANGE.low}-${RANGE.high} times`);
+    else if (has('reps')) bits.push('try 5, or as many as you can with good form');
+    if (has('distance')) bits.push('go 1 km, run or walk');
+    else if (has('time')) bits.push('try 20 seconds');
+    t.label = `First time: ${bits.join('; ')}`;
+    return t;
   }
+  const t: Target = { label: '' };
+  if (has('reps')) t.reps = b.reps ?? 0;
+  if (has('weight')) t.weightKg = b.weightKg ?? 0;
+  if (has('distance')) t.distanceKm = b.distanceKm ?? 0;
+  if (has('time')) t.seconds = measureValue(b, 'time');
+  if (has('speed')) t.seconds = measureValue(b, 'speed');
+  let how: string;
+  if (has('weight') && has('reps')) {
+    if ((b.reps ?? 0) >= RANGE.high) {
+      t.weightKg = round1((b.weightKg ?? 0) + WEIGHT_STEP_KG);
+      how = `level up: add ${WEIGHT_STEP_KG} kg, keep ${t.reps} reps`;
+    } else {
+      t.reps = (b.reps ?? 0) + 1;
+      how = 'one more rep';
+    }
+  } else if (has('speed')) {
+    // Faster wins: a small cut. Short sprints in tenths; long time trials in whole seconds.
+    const cur = measureValue(b, 'speed');
+    const step = cur < 60 ? 0.2 : cur < 600 ? 2 : 10;
+    // A tiny record (likely a typo) cannot be beaten by a fixed step: use 5% of it instead.
+    t.seconds = cur - step > 0 ? Math.round((cur - step) * 10) / 10 : Math.max(0.01, Math.round(cur * 0.95 * 100) / 100);
+    how = `${step} s faster${has('distance') ? ', same distance or more' : ''}`;
+  } else if (has('distance')) {
+    t.distanceKm = round1((b.distanceKm ?? 0) + 0.1);
+    how = has('time') ? 'go 0.1 km farther, for at least the same time' : 'go 0.1 km farther';
+  } else if (has('reps')) {
+    t.reps = (b.reps ?? 0) + 1;
+    how = 'one more rep';
+  } else if (has('time')) {
+    t.seconds = (t.seconds ?? 0) + 5;
+    how = '5 seconds longer';
+  } else {
+    t.weightKg = round1((b.weightKg ?? 0) + WEIGHT_STEP_KG);
+    how = `add ${WEIGHT_STEP_KG} kg`;
+  }
+  const others = ms.length > 1 ? ' Keep the other numbers at least the same.' : '';
+  t.label = `Beat ${fmtValues(ms, b)}: ${how} → ${fmtValues(ms, asSet(t))}.${others}`;
+  return t;
+}
+
+/** Mode same: beat your best at this weight / distance (by default the one you used last). */
+function sameTarget(bt: Extract<Beat, { kind: 'same' }>, rec: ExRecord | undefined, RANGE: { low: number; high: number }, atLevel?: number): Target {
+  const fixedKey = bt.fixed === 'weight' ? 'weightKg' : 'distanceKm';
+  const lastLevel = rec?.last ? levelOf(bt, rec.last) : null;
+  const level = atLevel ?? lastLevel;
+  if (!rec || level === null) {
+    const t: Target = { label: '' };
+    if (bt.fixed === 'weight') {
+      t.weightKg = 0;
+      t.label = `First time: pick a weight you can lift ${RANGE.low}-${RANGE.high} times with good form. Each weight keeps its own record.`;
+    } else {
+      t.distanceKm = 0.1;
+      t.label = bt.beat === 'speed' ? 'First time: pick a distance (for example 100 m), warm up, go all out once and log your time. Each distance keeps its own record.' : 'First time: pick a distance. Each distance keeps its own record.';
+    }
+    if (bt.beat === 'reps') t.reps = RANGE.low;
+    return t;
+  }
+  const b = rec.levels.get(level);
+  const t: Target = { label: '', [fixedKey]: level } as Target;
+  const at = fmtLevel(bt, level);
+  if (!b) {
+    const heavier = bt.fixed === 'weight' && level > rec.maxLevel;
+    if (bt.beat === 'reps') t.reps = RANGE.low;
+    t.label = heavier ? `New weight ${at}: any good set is a new record and starts your count here.` : `First time ${at}: your first set starts this record.`;
+    return t;
+  }
+  const v = measureValue(b, bt.beat);
+  if (bt.beat === 'reps') {
+    if (bt.fixed === 'weight' && v >= RANGE.high) {
+      // Double progression [Design choice, docs/research/EXERCISE-LADDER.md]: at the top of the range, move up.
+      t.weightKg = round1(level + WEIGHT_STEP_KG);
+      t.reps = RANGE.low;
+      t.label = `Best ${at}: ${v} reps, the top of your range. Move up: ${t.weightKg} kg x ${RANGE.low} is a new-weight record. (Or ${v + 1} reps ${at}.)`;
+    } else {
+      t.reps = v + 1;
+      t.label = `Best ${at}: ${v} reps. Beat it: ${v + 1} reps ${at}.`;
+    }
+  } else if (bt.beat === 'speed') {
+    const step = v < 60 ? 0.2 : v < 600 ? 2 : 10;
+    t.seconds = v - step > 0 ? Math.round((v - step) * 10) / 10 : Math.max(0.01, Math.round(v * 0.95 * 100) / 100);
+    t.label = `Best ${at}: ${fmtValues(['speed'], b)}. Beat it: ${fmtValues(['speed'], { seconds: t.seconds })} ${at}.`;
+  } else {
+    t.seconds = v + 5;
+    t.label = `Best ${at}: ${v}s. Beat it: ${v + 5}s ${at}.`;
+  }
+  return t;
+}
+
+/** Short "number to beat" for the big tile. */
+export function fmtTarget(ms: Measure[], t: Target): string {
+  return fmtValues(ms, asSet(t), true);
 }
 
 export function round1(n: number): number {
@@ -241,26 +403,18 @@ export function avatarStage(level: number): number {
   return i;
 }
 
-/** Gear the avatar wears, earned by the number of EARNED unlocks (starters do not count). Thresholds checked with `npm run balance`. */
+/** Gear the avatar wears, earned by the number of unlocked exercises. Day 1 has 4 starters (2026-11-18: +2 to every step). */
 export const GEAR = [
-  { unlocks: 3, id: 'headband', name: 'Headband' },
+  { unlocks: 6, id: 'headband', name: 'Headband' },
   { unlocks: 8, id: 'wristbands', name: 'Wristbands' },
-  { unlocks: 16, id: 'belt', name: 'Lifting belt' },
-  { unlocks: 28, id: 'cape', name: 'Cape' },
-  { unlocks: 45, id: 'aura', name: 'Power aura' },
-  { unlocks: 70, id: 'crown', name: 'Crown' },
+  { unlocks: 11, id: 'belt', name: 'Lifting belt' },
+  { unlocks: 15, id: 'cape', name: 'Cape' },
+  { unlocks: 20, id: 'aura', name: 'Power aura' },
+  { unlocks: 27, id: 'crown', name: 'Crown' },
 ];
 
-const STARTER_SET = new Set(STARTER_IDS);
-
-/** Unlocks the player earned: everything unlocked except day-1 starters (secret chest finds count). */
-export function earnedUnlocks(unlocked: readonly string[]): number {
-  return new Set(unlocked.filter((id) => !STARTER_SET.has(id))).size;
-}
-
-export function gearFor(unlocked: readonly string[]): string[] {
-  const n = earnedUnlocks(unlocked);
-  return GEAR.filter((g) => n >= g.unlocks).map((g) => g.id);
+export function gearFor(unlockCount: number): string[] {
+  return GEAR.filter((g) => unlockCount >= g.unlocks).map((g) => g.id);
 }
 
 // ---------- unlocks ----------
@@ -274,7 +428,7 @@ export interface GameStats {
   records: Map<string, ExRecord>;
 }
 
-export function buildStats(sessions: Session[], sets: WorkSet[], xp: number, now: number): GameStats {
+export function buildStats(sessions: Session[], sets: WorkSet[], xp: number, now: number, measuresOf: MeasuresOf = defaultMeasuresOf, beatOf: BeatOf = defaultBeatOf): GameStats {
   const done = doneSessions(sessions);
   return {
     streak: currentStreak(sessions, now),
@@ -282,20 +436,18 @@ export function buildStats(sessions: Session[], sets: WorkSet[], xp: number, now
     sessions: done.length,
     level: levelFromXp(xp),
     totalMinutes: Math.floor(done.reduce((t, s) => t + s.activeSec + s.restSec, 0) / 60),
-    records: computeRecords(sets),
+    records: computeRecords(sets, measuresOf, beatOf),
   };
 }
 
-/** The number an unlock record compares: reps in one set for weight_reps moves, else the record (reps, s, km). */
-export function recordValueForRule(exerciseId: string, st: GameStats): number {
-  const r = st.records.get(exerciseId);
-  if (!r) return 0;
-  return EXERCISE_BY_ID[exerciseId]?.metric === 'weight_reps' ? (r.bestReps ?? 0) : r.best;
-}
-
-function recordUnit(exerciseId: string): string {
-  const m = EXERCISE_BY_ID[exerciseId]?.metric;
-  return m === 'time' ? ' s' : m === 'distance' ? ' km' : ' reps';
+/** Everything derived from the data in one call: XP, stats and unlocks. */
+export function deriveGame(profile: { unlocked: string[]; exerciseMeasures?: Record<string, Measure[]>; exerciseBeat?: Record<string, Beat> }, sessions: Session[], sets: WorkSet[], now: number) {
+  const beatOf: BeatOf = (ex) => beatFor(ex, profile.exerciseBeat, profile.exerciseMeasures);
+  const measuresOf: MeasuresOf = (ex) => measuresFor(ex, profile.exerciseMeasures, beatOf(ex));
+  const xp = totalXp(sessions);
+  const stats = buildStats(sessions, sets, xp, now, measuresOf, beatOf);
+  const unlocked = unlockedFrom(stats, sessions, profile.unlocked);
+  return { xp, stats, unlocked, measuresOf, beatOf };
 }
 
 /** Progress toward a rule as current / needed (needed > 0). Unlocks use bestStreak so a rule met once stays met. */
@@ -313,8 +465,14 @@ export function ruleProgress(rule: UnlockRule, st: GameStats): { current: number
       return { current: st.level, needed: rule.level };
     case 'totalMinutes':
       return { current: st.totalMinutes, needed: rule.minutes };
-    case 'record':
-      return { current: recordValueForRule(rule.exerciseId, st), needed: rule.value };
+    case 'record': {
+      const ex = EXERCISE_BY_ID[rule.exerciseId];
+      const m = rule.measure ?? (ex ? mainMeasure(ex) : 'reps');
+      const best = st.records.get(rule.exerciseId)?.bests[m];
+      // Faster time: met when the best time is at or under the value (progress = value / best).
+      if (lowerWins(m)) return best ? { current: Math.min(rule.value, (rule.value * rule.value) / best), needed: rule.value } : { current: 0, needed: rule.value };
+      return { current: best ?? 0, needed: rule.value };
+    }
     case 'all': {
       // progress = the weakest part
       let worst = { current: 1, needed: 1 };
@@ -343,7 +501,11 @@ export function ruleMet(rule: UnlockRule, st: GameStats): boolean {
   return p.current >= p.needed;
 }
 
-export function describeRule(rule: UnlockRule): string {
+/**
+ * The unlock rule in words. `known(id)` = may this exercise be named? Locked ones are surprises
+ * (Renz, 2026-11-18), so they show as "a hidden exercise".
+ */
+export function describeRule(rule: UnlockRule, known: (id: string) => boolean = () => true): string {
   switch (rule.type) {
     case 'start':
       return 'Ready from day 1';
@@ -359,77 +521,60 @@ export function describeRule(rule: UnlockRule): string {
       return `Train ${rule.minutes} minutes in total`;
     case 'record': {
       const ex = EXERCISE_BY_ID[rule.exerciseId];
-      const inOneSet = ex?.metric === 'weight_reps' ? ' in one set' : '';
-      return `${ex?.name ?? rule.exerciseId} record: ${rule.value}${recordUnit(rule.exerciseId)}${inOneSet}`;
+      const m = rule.measure ?? (ex ? mainMeasure(ex) : 'reps');
+      const name = known(rule.exerciseId) ? (ex?.name ?? rule.exerciseId) : 'a hidden exercise';
+      return `${name}: ${fmtValues([m], { reps: rule.value, seconds: rule.value, distanceKm: rule.value, weightKg: rule.value })} in one set`;
     }
     case 'all':
-      return rule.rules.map(describeRule).join(' + ');
+      return rule.rules.map((r) => describeRule(r, known)).join(' + ');
     case 'any':
-      return rule.rules.map(describeRule).join(' OR ');
+      return rule.rules.map((r) => describeRule(r, known)).join(' OR ');
   }
 }
 
 /**
- * Short hint for the Train screen (spec 2.4): "Knee push-up 15 reps + 6 sessions".
- * `all` parts join with " + ", `any` parts with " or "; a nested group gets brackets.
+ * Every unlocked exercise, worked out from the data: starters, every ladder rule met by the
+ * sessions and sets that exist now, and secrets from chests of sessions that still exist.
+ * So deleting wrong data locks again what only that data earned (Renz, 2026-11-18).
+ * `legacy` = secrets found before this rule (kept, as their session is not known).
  */
-export function unlockNeedsText(rule: UnlockRule, nested = false): string {
-  switch (rule.type) {
-    case 'start':
-      return 'Open from day 1';
-    case 'secret':
-      return 'Mystery chest only';
-    case 'streak':
-      return `${rule.days} days in a row`;
-    case 'sessions':
-      return `${rule.count} session${rule.count === 1 ? '' : 's'}`;
-    case 'level':
-      return `level ${rule.level}`;
-    case 'totalMinutes':
-      return `${rule.minutes} min in total`;
-    case 'record':
-      return `${EXERCISE_BY_ID[rule.exerciseId]?.name ?? rule.exerciseId} ${rule.value}${recordUnit(rule.exerciseId)}`;
-    case 'all':
-    case 'any': {
-      const text = rule.rules.map((r) => unlockNeedsText(r, true)).join(rule.type === 'all' ? ' + ' : ' or ');
-      return nested && rule.rules.length > 1 ? `(${text})` : text;
-    }
-  }
+export function unlockedFrom(st: GameStats, sessions: Session[], legacy: string[] = []): string[] {
+  const have = new Set<string>();
+  for (const e of EXERCISES) if (e.unlock.type === 'start' || (e.unlock.type !== 'secret' && ruleMet(e.unlock, st))) have.add(e.id);
+  for (const s of doneSessions(sessions)) if (s.chestSecret) have.add(s.chestSecret);
+  for (const id of legacy) if (SECRET_IDS.includes(id)) have.add(id);
+  return EXERCISES.filter((e) => have.has(e.id)).map((e) => e.id);
 }
 
-/**
- * Pacing guard [Design choice]: at most this many rule unlocks per finished session. Extra moves whose rule is
- * met wait for the next session (every rule only ever goes from "not met" to "met", so nothing is lost).
- * Mystery-chest secrets are extra. Proved with `npm run balance` (no day with 3+ unlocks).
- */
-export const MAX_UNLOCKS_PER_SESSION = 2;
-
-const GROUP_ORDER = new Map(BODY_PARTS.map((b, i) => [b.id, i]));
-
-/**
- * Exercises whose rule is met now but are not yet in `unlocked`, easiest first (tier, then body-part order,
- * then rank), at most `limit`. Starters are not "new unlocks": they are open from day 1 (see ensureStarters).
- * Unlocks never re-lock.
- */
-export function newUnlocks(unlocked: string[], st: GameStats, limit = MAX_UNLOCKS_PER_SESSION): string[] {
-  if (limit <= 0) return [];
+/** Exercises whose rule is met now but are not yet in `unlocked`. */
+export function newUnlocks(unlocked: string[], st: GameStats): string[] {
   const have = new Set(unlocked);
-  return EXERCISES.filter((e) => !have.has(e.id) && e.unlock.type !== 'secret' && e.unlock.type !== 'start' && ruleMet(e.unlock, st))
-    .sort((a, b) => a.tier - b.tier || (GROUP_ORDER.get(a.group) ?? 0) - (GROUP_ORDER.get(b.group) ?? 0) || a.rank - b.rank)
-    .slice(0, limit)
-    .map((e) => e.id);
+  return EXERCISES.filter((e) => !have.has(e.id) && e.unlock.type !== 'secret' && ruleMet(e.unlock, st)).map((e) => e.id);
 }
 
-/** Locked, non-secret exercises closest to unlocking first. */
-export function nextUnlockHints(unlocked: string[], st: GameStats, limit = 3) {
+/** Locked, non-secret exercises closest to unlocking first. `canDo` = only ones the user has equipment for. */
+export function nextUnlockHints(unlocked: string[], st: GameStats, limit = 3, canDo: (e: Exercise) => boolean = () => true) {
   const have = new Set(unlocked);
-  return EXERCISES.filter((e) => !have.has(e.id) && e.unlock.type !== 'secret')
+  return EXERCISES.filter((e) => !have.has(e.id) && e.unlock.type !== 'secret' && canDo(e))
     .map((e) => {
       const p = ruleProgress(e.unlock, st);
-      return { exercise: e, ...p, ratio: Math.min(1, p.current / p.needed), text: describeRule(e.unlock) };
+      return { exercise: e, ...p, ratio: Math.min(1, p.current / p.needed), text: describeRule(e.unlock, (id) => have.has(id)) };
     })
     .sort((a, b) => b.ratio - a.ratio || a.exercise.tier - b.exercise.tier)
     .slice(0, limit);
+}
+
+/**
+ * What the user sees as unlocked: earned AND (doable with their equipment OR already shown to them).
+ * `revealed` undefined = an app version before the reveal list: then everything doable counts as shown.
+ */
+export function visibleUnlocks(unlockedAll: string[], canDo: (e: Exercise) => boolean, revealed?: string[]): string[] {
+  return unlockedAll.filter((id) => canDo(EXERCISE_BY_ID[id]) || (revealed ?? []).includes(id));
+}
+
+/** Every equipment id found in the user's places: what they own, somewhere. */
+export function ownedEquipment(places: { equipment: EquipmentId[]; deleted?: boolean }[]): EquipmentId[] {
+  return [...new Set(places.filter((p) => !p.deleted).flatMap((p) => p.equipment))];
 }
 
 /** Can this exercise be done with this equipment? */
@@ -440,109 +585,6 @@ export function fitsEquipment(ex: Exercise, equipment: EquipmentId[]): boolean {
 export function availableExercises(unlocked: string[], equipment: EquipmentId[]): Exercise[] {
   const have = new Set(unlocked);
   return EXERCISES.filter((e) => have.has(e.id) && fitsEquipment(e, equipment));
-}
-
-// ---------- body-part groups (Train screen, spec 2.3-2.4) ----------
-
-export interface NextUnlock {
-  exercise: Exercise;
-  /** Hint, e.g. "Knee push-up 15 reps + 6 sessions" */
-  text: string;
-  current: number;
-  needed: number;
-  /** Rule already met; it opens when the next session ends (pacing cap). */
-  ready: boolean;
-}
-
-export interface BodyPartGroup {
-  part: BodyPart;
-  name: string;
-  /** Open moves that fit this place: bodyweight ladder first, then equipment, each easiest first. */
-  open: Exercise[];
-  /** Non-secret moves in this group in the whole library. */
-  of: number;
-  /** The locked move here that is closest to opening (then the easiest). Null if none fits this place. */
-  next: NextUnlock | null;
-  /** Only when nothing is open here: equipment the easiest move of this group needs that the place lacks. */
-  missingEquipment: EquipmentId[];
-}
-
-function byLadderThenRank(a: Exercise, b: Exercise): number {
-  return (ladderOf(a) === 'bodyweight' ? 0 : 1) - (ladderOf(b) === 'bodyweight' ? 0 : 1) || a.rank - b.rank;
-}
-
-/** Train screen helper: per body part, open moves sorted by rank, and the next locked move with progress. */
-export function groupByBodyPart(available: Exercise[], unlocked: string[], equipment: EquipmentId[], stats: GameStats): BodyPartGroup[] {
-  const have = new Set(unlocked);
-  return BODY_PARTS.map(({ id, name }) => {
-    const all = EXERCISES.filter((e) => e.group === id);
-    const open = available.filter((e) => e.group === id).sort(byLadderThenRank);
-    const locked = all
-      .filter((e) => !have.has(e.id) && e.tier !== 0 && e.unlock.type !== 'start' && fitsEquipment(e, equipment))
-      .map((e) => {
-        const p = ruleProgress(e.unlock, stats);
-        return { exercise: e, text: unlockNeedsText(e.unlock), current: p.current, needed: p.needed, ready: ruleMet(e.unlock, stats), ratio: Math.min(1, p.current / p.needed) };
-      })
-      .sort((a, b) => Number(b.ready) - Number(a.ready) || b.ratio - a.ratio || a.exercise.tier - b.exercise.tier || byLadderThenRank(a.exercise, b.exercise));
-    const top = locked[0];
-    let missingEquipment: EquipmentId[] = [];
-    if (open.length === 0) {
-      const easiest = all.filter((e) => e.tier !== 0 && !fitsEquipment(e, equipment)).sort((a, b) => a.tier - b.tier || a.rank - b.rank)[0];
-      missingEquipment = easiest ? easiest.equipment.filter((q) => !equipment.includes(q)) : [];
-    }
-    return {
-      part: id,
-      name,
-      open,
-      of: all.filter((e) => e.tier !== 0).length,
-      next: top ? { exercise: top.exercise, text: top.text, current: top.current, needed: top.needed, ready: top.ready } : null,
-      missingEquipment,
-    };
-  });
-}
-
-/** Exercise ids named in the record parts of a rule. */
-export function recordParents(rule: UnlockRule): { exerciseId: string; value: number }[] {
-  if (rule.type === 'record') return [{ exerciseId: rule.exerciseId, value: rule.value }];
-  if (rule.type === 'all' || rule.type === 'any') return rule.rules.flatMap(recordParents);
-  return [];
-}
-
-/** Progress the plan uses to pick moves. `equipment` (optional): only count locked moves that fit this place. */
-export interface PlanContext {
-  stats: GameStats;
-  unlocked: string[];
-  equipment?: EquipmentId[];
-}
-
-/**
- * The move to train in one group (and ladder) to climb the ladder: take the easiest locked move (lowest tier)
- * that an open move here can still unlock, and train its parent. A newly earned move that was never logged is
- * tried first; otherwise the parent closest to its target wins. Falls back to the hardest open move.
- */
-export function frontierMove(group: BodyPart, available: Exercise[], ctx?: PlanContext, ladder?: Ladder): Exercise | null {
-  const here = available.filter((e) => e.group === group && (!ladder || ladderOf(e) === ladder));
-  if (here.length === 0) return null;
-  if (ctx) {
-    const have = new Set(ctx.unlocked);
-    const hereIds = new Set(here.map((e) => e.id));
-    let best: { ex: Exercise; tier: number; ratio: number } | null = null;
-    for (const locked of EXERCISES) {
-      if (locked.group !== group || have.has(locked.id) || locked.tier === 0 || locked.unlock.type === 'start') continue;
-      if (ctx.equipment && !fitsEquipment(locked, ctx.equipment)) continue;
-      for (const p of recordParents(locked.unlock)) {
-        if (!hereIds.has(p.exerciseId)) continue;
-        const value = recordValueForRule(p.exerciseId, ctx.stats);
-        // "Try your new move": without this a new move is never picked while another one is in progress.
-        const untriedNew = value === 0 && EXERCISE_BY_ID[p.exerciseId].tier >= 2;
-        const ratio = untriedNew ? 0.999 : value / p.value;
-        if (ratio >= 1) continue;
-        if (!best || locked.tier < best.tier || (locked.tier === best.tier && ratio > best.ratio)) best = { ex: EXERCISE_BY_ID[p.exerciseId], tier: locked.tier, ratio };
-      }
-    }
-    if (best) return best.ex;
-  }
-  return [...here].sort((a, b) => b.tier - a.tier || b.rank - a.rank || byLadderThenRank(a, b))[0];
 }
 
 // ---------- habit builder ----------
@@ -603,35 +645,24 @@ export function habitTarget(sessions: Session[], base = 10, cap = 45, step = 5, 
 /** First 10 sessions = starter mode: a short plan of few exercises to build the habit. */
 export const STARTER_SESSIONS = 10;
 
-/**
- * Body-part rotation [Design choice]: one zone per session, so every body part comes round every 4 sessions.
- * Core first because Renz asked for abs; run (a brief starter) is in it, push-up is in the next one.
- */
-export const ZONES: { name: string; groups: BodyPart[] }[] = [
-  { name: 'Core & cardio', groups: ['core', 'cardio', 'mobility'] },
-  { name: 'Push', groups: ['chest', 'shoulders', 'triceps'] },
-  { name: 'Legs', groups: ['legs', 'glutes', 'calves'] },
-  { name: 'Pull', groups: ['back', 'biceps', 'forearms_grip'] },
-];
-
-export const STARTER_PLAN_SIZE = 3;
-
-/**
- * Short plan for the first 10 sessions: at most 3 moves (2 sets, 1 round for cardio), one per body part of
- * today's zone, only from what is available at this place. If a zone has too little here, it borrows from the
- * next zones. Pass `ctx` (with `equipment` for this place) to pick, per body part, the move that climbs the ladder.
- */
-export function starterPlan(available: Exercise[], doneCount: number, ctx?: PlanContext): { exerciseId: string; sets: number }[] {
+export function starterPlan(available: Exercise[], doneCount: number, goals: Goal[] = [], focus: Focus[] = []): { exerciseId: string; sets: number }[] {
   if (doneCount >= STARTER_SESSIONS) return [];
-  const picks: Exercise[] = [];
-  for (let z = 0; z < ZONES.length && picks.length < STARTER_PLAN_SIZE; z++) {
-    for (const g of ZONES[(doneCount + z) % ZONES.length].groups) {
-      if (picks.length >= STARTER_PLAN_SIZE) break;
-      const m = frontierMove(g, available, ctx);
-      if (m && !picks.includes(m)) picks.push(m);
-    }
+  return suggestedPlan(available, goals, focus, 3).map((p) => ({ ...p, sets: p.sets === 1 ? 1 : 2 }));
+}
+
+/**
+ * A short plan that fits the goal profile: best matches first, then the newest (highest tier) moves.
+ * At most one cardio (distance) move, so a plan is not just running.
+ */
+export function suggestedPlan(available: Exercise[], goals: Goal[] = [], focus: Focus[] = [], n = 4): { exerciseId: string; sets: number }[] {
+  const sorted = [...available].sort((a, b) => profileScore(b, goals, focus) - profileScore(a, goals, focus) || b.tier - a.tier);
+  const out: Exercise[] = [];
+  for (const e of sorted) {
+    if (out.length >= n) break;
+    if (e.measures.includes('distance') && out.some((x) => x.measures.includes('distance'))) continue;
+    out.push(e);
   }
-  return picks.map((e) => ({ exerciseId: e.id, sets: e.metric === 'distance' ? 1 : 2 }));
+  return out.map((e) => ({ exerciseId: e.id, sets: e.measures.includes('distance') ? 1 : 3 }));
 }
 
 // ---------- BMI ----------
@@ -678,11 +709,35 @@ export type ChestReward =
   | { kind: 'secret'; exerciseId: string }
   | { kind: 'challenge'; challenge: Challenge };
 
-export function openChest(seed: string, ctx: { unlocked: string[]; cosmetics: string[]; hadPR: boolean; records: Map<string, ExRecord>; available: Exercise[] }): ChestReward {
+/** How well an exercise fits the user's goals and focus. 0 = no match. Focus counts double. */
+export function profileScore(ex: Exercise, goals: Goal[] = [], focus: Focus[] = []): number {
+  return ex.focus.filter((f) => focus.includes(f)).length * 2 + ex.goals.filter((g) => goals.includes(g)).length;
+}
+
+/** Pick one item, more likely the better its weight (all weights > 0). */
+function weightedPick<T>(items: T[], weight: (x: T) => number, rnd: () => number): T {
+  const total = items.reduce((t, x) => t + weight(x), 0);
+  let r = rnd() * total;
+  for (const x of items) {
+    r -= weight(x);
+    if (r < 0) return x;
+  }
+  return items[items.length - 1];
+}
+
+export function openChest(
+  seed: string,
+  ctx: { unlocked: string[]; cosmetics: string[]; hadPR: boolean; records: Map<string, ExRecord>; available: Exercise[]; goals?: Goal[]; focus?: Focus[]; owned?: EquipmentId[] },
+): ChestReward {
   const rnd = seededRandom(seed);
-  const lockedSecrets = SECRET_IDS.filter((id) => !ctx.unlocked.includes(id));
+  // A secret only after its base move, and only if the user has the equipment for it (Renz, 2026-11-18).
+  const lockedSecrets = SECRET_IDS.filter((id) => {
+    const e = EXERCISE_BY_ID[id];
+    return !ctx.unlocked.includes(id) && (!e.requires || ctx.unlocked.includes(e.requires)) && (!ctx.owned || fitsEquipment(e, ctx.owned));
+  });
   const lockedColors = COLORS.filter((c) => c.id !== 'ember' && !ctx.cosmetics.includes(c.id));
-  const challengeable = ctx.available.filter((e) => (ctx.records.get(e.id)?.best ?? 0) > 0 && e.metric !== 'weight_reps');
+  // Challenges use one plain number, so not for weight moves or "same distance" moves (sprints).
+  const challengeable = ctx.available.filter((e) => (ctx.records.get(e.id)?.best ?? 0) > 0 && mainMeasure(e) !== 'weight' && defaultBeat(e).kind === 'any');
 
   const roll = rnd();
   // A PR makes a "special" reward more likely: XP only on a low roll.
@@ -692,15 +747,27 @@ export function openChest(seed: string, ctx: { unlocked: string[]; cosmetics: st
   if (roll < xpChance + 0.45 && challengeable.length) {
     const e = challengeable[Math.floor(rnd() * challengeable.length)];
     const best = ctx.records.get(e.id)!.best;
-    const bump = e.metric === 'time' ? 10 : e.metric === 'distance' ? 0.3 : 2;
+    const m = mainMeasure(e);
+    // Faster time: the challenge is a LOWER time (about 3% faster), never a slower one.
+    if (lowerWins(m)) return { kind: 'challenge', challenge: { exerciseId: e.id, target: Math.max(0.1, round1(best * 0.97)), xp: 100 } };
+    const bump = m === 'time' ? 10 : m === 'distance' ? 0.3 : 2;
     return { kind: 'challenge', challenge: { exerciseId: e.id, target: round1(best + bump), xp: 100 } };
   }
-  if (lockedSecrets.length) return { kind: 'secret', exerciseId: lockedSecrets[Math.floor(rnd() * lockedSecrets.length)] };
+  // Surprises lean toward the goal profile: a matching secret is up to several times more likely.
+  if (lockedSecrets.length) {
+    const pick = weightedPick(lockedSecrets, (id) => 1 + 2 * profileScore(EXERCISE_BY_ID[id], ctx.goals, ctx.focus), rnd);
+    return { kind: 'secret', exerciseId: pick };
+  }
   return { kind: 'xp', xp: 50 };
 }
 
 export function challengeMet(ch: Challenge, sets: WorkSet[]): boolean {
   const ex = EXERCISE_BY_ID[ch.exerciseId];
   if (!ex) return false;
-  return sets.some((s) => s.exerciseId === ch.exerciseId && !s.deleted && setValue(ex, s) >= ch.target);
+  const m = mainMeasure(ex);
+  return sets.some((s) => {
+    if (s.exerciseId !== ch.exerciseId || s.deleted) return false;
+    const v = measureValue(s, m);
+    return lowerWins(m) ? v > 0 && v <= ch.target : v >= ch.target;
+  });
 }

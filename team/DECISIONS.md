@@ -11,10 +11,22 @@
 | 2026-11-17 | `main` branch created; work merges through PRs | No main | Renz | A PR needs a base branch |
 | 2026-11-17 | Equipment library: name a place, pick from 37 built-in items in 5 groups, add your own items (synced) | Fixed checklist of 13 items | Renz | Gyms differ; type once, reuse everywhere |
 | 2026-11-17 | Keep WHO BMI ranges; keep fair-play rules; many short sessions each count | Asian BMI cut-offs; stricter session rule | Renz | — |
+| 2026-11-18 | Beat rule A: one number up, none down | B main only; C combined score | Renz | Simple and fair; targets always satisfy it |
+| 2026-11-18 | Unlocks derived from data (deleted data locks again) | Keep "never re-lock" | Renz | Test data and wrong entries must be fixable |
+| 2026-11-18 | Locked exercises hidden; nameless hints | Show all with lock icons | Renz | Surprise |
+| 2026-11-18 | Progress photos on the phone only | Also cloud | Renz | Cloud space; personal device |
+| 2026-11-18 | New agent `exercise-scientist` (high) | Raise fitness-coach effort; borrow My Staffs researcher | Renz | Everything training-related science-backed |
+| 2026-11-18 | Fixed APK signing key in GitHub secrets; version = run number; publish from main only | Keep debug key | Renz | In-app "Update" needs the same key every build |
+| 2026-11-18 | Avatar: one jointed figure, 3 styles (athlete, neon line, buddy), CSS motion | Lottie/Rive files | maxfit-pm | No art files needed; same moves in every style; light |
+| 2026-11-18 | "Faster time" as its own measure (lower wins) | A per-exercise flag | maxfit-pm | Works with the measure picker and rule A with no extra settings |
+| 2026-11-18 | Surprises only for equipment in Renz's places | Reveal all | Renz | "Don't surprise-add an exercise I can't do" |
+| 2026-11-18 | Demos = public-domain photos + avatar + YouTube search | Avatar only; hand-picked video links | maxfit-pm | Clear, offline, no broken or made-up links |
+| 2026-11-18 | "How to beat it" per exercise: any (rule A) or same weight/distance (records per level; heavier = record) | Rule A only; one combined score | Renz | A heavier weight lowers reps; that must count as progress |
+| 2026-11-18 | One Sprint exercise; the user picks the distance; best time per distance | Fixed 100 m | Renz (Q25) | Any distance, own records |
+| 2026-11-18 | Round 4: plans are a new synced table `plans` (soft delete, LWW); import / duplicate = deep copy with a new id | Plans inside the profile row; plans linked to the original | maxfit-pm [Design choice] | Copies must never change the original; the profile merge is a union, wrong for edits |
+| 2026-11-18 | Sync skips a newer table the server refuses (check violation) and retries it later | Fail the whole sync | maxfit-pm [Design choice] | Shipping the APK before the cloud update cannot break sync |
+| 2026-11-18 | Grand reward cards: record unlocks mid-session; streak / session / level unlocks when the session ends (that is when they are earned) | Predict unlocks before Finish | maxfit-pm [Design choice] | Honest: a discarded session would take back a predicted unlock |
 | 2026-11-29 | Streak calendar on Home: weeks Sun–Sat (GMT+8); a week counts at 3+ workout days (setting 1–7) | 1+ day; 7/7 | Renz (clearance) | Builds a habit and allows rest days |
 | 2026-11-29 | Exercise library in 12 body-part groups (chest, back, shoulders, biceps, triceps, forearms & grip, abs & core, legs, glutes, calves, cardio, stretching & mobility), ranked easy→hard | 7 groups | Renz | Every body part trainable from day 1 |
-| 2026-11-29 | 2 bodyweight + 2 equipment starters per group; harder moves unlock by "record on the easier move + show up" | 1+1 starters; records only; streak/sessions only | Renz | Strategic progression that follows real strength |
-| 2026-11-29 | Keep every old exercise id; existing users get the new starters at once (no re-lock) | Rename ids | maxfit-pm | Records point to ids; unlocks never re-lock |
-| 2026-11-29 | Exercise library content: 161 moves (38 old + 123 new) in docs/EXERCISE-LIBRARY.md | — | fitness-coach | Sources S1–S8 in RESEARCH.md (search only) |
-| 2026-11-29 | PM defaults on coach questions: push-up stays a starter (brief + never re-lock); moves easier than a starter are open too (regressions); secret moves stay secret; barbell squat and overhead press need `squat_rack` (safety); assisted pull-up/dip logged as reps; towel/chair/sofa/door frame/stairs count as bodyweight | — | maxfit-pm [Design choice] | Safety first; no re-lock; Renz can overrule (Q11) |
-| 2026-11-29 | Avatar gear counts earned unlocks only (not starters) | Count all unlocked | maxfit-pm | 24+ starters would give day-1 gear for free |
+| 2026-11-29 | 2 bodyweight + 2 equipment starters per group; harder moves unlock by "record on the easier move + show up" | 1+1; records only; streak/sessions only | Renz | Progression that follows real strength |
+| 2026-11-29 | First build was on a stale v0.1 base; branch reset to main v0.4 (merge, no force-push) and the work is rebuilt on main's data model, keeping all 78 ids | Resolve 23 conflicts by hand | maxfit-pm | code-reviewer blocker B1: old ladder would hide 23 live ids and their records |

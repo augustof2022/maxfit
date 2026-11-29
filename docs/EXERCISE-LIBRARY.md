@@ -1,5 +1,7 @@
 # MaxFit Exercise Library (proposal)
 
+> **Note (2026-11-29, PM):** this library was written against v0.1 (38 ids). `main` is v0.4 with 78 ids and a new data model (measures, focus, goals, base, beat, demo). It is input for the rebuild on main, not the final ladder.
+
 Written by `fitness-coach`, 2026-11-29 (GMT+8). Status: **proposal for `game-designer` and `maxfit-pm`**.
 No code is changed. The game-designer sets the final unlock numbers and runs `npm run balance`.
 

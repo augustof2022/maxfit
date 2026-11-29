@@ -28,28 +28,26 @@ describe('sync merge', () => {
     const remote = { id: 'me', updatedAt: 200, unlocked: ['push_up'], cosmetics: ['ember'] };
     expect(mergeRow('profile', local, remote)).toBeNull();
   });
+  it('a reset on one device is not undone by an older copy from another device', () => {
+    const local = { id: 'me', updatedAt: 500, resetAt: 500, unlocked: ['push_up'], cosmetics: ['ember'] };
+    const remote = { id: 'me', updatedAt: 400, unlocked: ['push_up', 'wall_sit'], cosmetics: ['ember', 'gold'] };
+    expect(mergeRow('profile', local, remote, 999)).toBeNull();
+    const pulled = mergeRow('profile', remote, local, 999)!;
+    expect(pulled.unlocked).toEqual(['push_up']);
+    expect(pulled.cosmetics).toEqual(['ember']);
+    // Remote changed later (name) but before-reset lists: keep its name, take the reset lists.
+    const later = { ...remote, updatedAt: 600, name: 'Renz' };
+    const m = mergeRow('profile', local, later, 999)!;
+    expect(m).toMatchObject({ name: 'Renz', unlocked: ['push_up'], cosmetics: ['ember'], resetAt: 500, updatedAt: 999 });
+  });
 });
 
-describe('sync merge: unlocks stay a union in both directions', () => {
-  const NEW_STARTERS = ['wall_push_up', 'goblet_squat'];
-  it('local has new starters, remote (older app) is newer but lacks them: keep them and push back', () => {
-    const local = { id: 'me', updatedAt: 100, unlocked: ['push_up', ...NEW_STARTERS], cosmetics: ['ember'] };
-    const remote = { id: 'me', updatedAt: 200, unlocked: ['push_up', 'squat'], cosmetics: ['ember'], name: 'R' };
-    const m = mergeRow('profile', local, remote, 999)!;
-    expect(new Set(m.unlocked as string[])).toEqual(new Set(['push_up', 'squat', ...NEW_STARTERS]));
-    expect(m.name).toBe('R'); // newer remote fields still win
-    expect(m.updatedAt).toBe(999);
-  });
-  it('remote has ids local lacks, local is newer: union, local fields win', () => {
-    const local = { id: 'me', updatedAt: 300, unlocked: ['push_up'], cosmetics: ['ember'], name: 'L' };
-    const remote = { id: 'me', updatedAt: 200, unlocked: ['push_up', 'retired_move'], cosmetics: ['ember'] };
-    const m = mergeRow('profile', local, remote, 999)!;
-    expect(new Set(m.unlocked as string[])).toEqual(new Set(['push_up', 'retired_move']));
-    expect(m.name).toBe('L');
-  });
-  it('remote missing unlocked entirely never drops local ids', () => {
-    const local = { id: 'me', updatedAt: 100, unlocked: ['push_up', 'run'], cosmetics: ['ember'] };
-    const remote = { id: 'me', updatedAt: 200, cosmetics: ['ember'] };
-    expect(mergeRow('profile', local, remote, 999)!.unlocked).toEqual(['push_up', 'run']);
+import { isTableNotAllowed } from './merge';
+describe('sync: a table the server does not know yet', () => {
+  it('a check violation on the table list is recognised, other errors are not', () => {
+    expect(isTableNotAllowed({ code: '23514', message: 'new row violates check constraint "maxfit_rows_tbl_check"' })).toBe(true);
+    expect(isTableNotAllowed({ message: 'violates check constraint "maxfit_rows_tbl_check"' })).toBe(true);
+    expect(isTableNotAllowed({ code: '42501', message: 'permission denied' })).toBe(false);
+    expect(isTableNotAllowed(null)).toBe(false);
   });
 });

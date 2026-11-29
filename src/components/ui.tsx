@@ -1,5 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { DayTotal } from '../core/rules';
+import { Minus, Plus } from './Icon';
+
+export const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function useNow(intervalMs = 1000): number {
   const [now, setNow] = useState(Date.now());
@@ -10,28 +13,66 @@ export function useNow(intervalMs = 1000): number {
   return now;
 }
 
-export function Bar({ value, max }: { value: number; max: number }) {
-  const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
+/**
+ * Progress bar that fills like liquid: it rises from empty on first show, eases to new values,
+ * and a slow sheen runs through the fill (CSS, off when the phone asks for reduced motion).
+ */
+export function Bar({ value, max, tone = 'accent', thick = false, label }: { value: number; max: number; tone?: 'accent' | 'good' | 'rest'; thick?: boolean; label?: string }) {
+  const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setShown(pct));
+    return () => cancelAnimationFrame(id);
+  }, [pct]);
   return (
-    <div className="bar" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-      <i style={{ width: `${pct}%` }} />
+    <div className={`bar ${tone} ${thick ? 'thick' : ''} ${pct >= 100 ? 'full' : ''}`} role="progressbar" aria-label={label} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+      <i style={{ width: `${shown}%` }} />
     </div>
   );
 }
 
-export function Stepper({ value, onChange, step = 1, min = 0, max, label, unit, lessLabel, moreLabel }: { value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number; label: string; unit?: string; lessLabel?: string; moreLabel?: string }) {
+/** A number that counts up to its new value (about 0.7 s, fast at first, then settles). */
+export function CountUp({ value, decimals = 0, ms = 700 }: { value: number; decimals?: number; ms?: number }) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+  useEffect(() => {
+    if (reducedMotion() || from.current === value) {
+      from.current = value;
+      setShown(value);
+      return;
+    }
+    const start = performance.now();
+    const a = from.current;
+    let id = 0;
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - start) / ms);
+      const e = 1 - Math.pow(1 - k, 3);
+      setShown(a + (value - a) * e);
+      if (k < 1) id = requestAnimationFrame(tick);
+      else from.current = value;
+    };
+    id = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(id);
+      from.current = value;
+    };
+  }, [value, ms]);
+  const f = 10 ** decimals;
+  return <>{(Math.round(shown * f) / f).toFixed(decimals)}</>;
+}
+
+export function Stepper({ value, onChange, step = 1, min = 0, label, unit }: { value: number; onChange: (v: number) => void; step?: number; min?: number; label: string; unit?: string }) {
   // Keep the typed text so "12." can become "12.5" (a number-only state would drop the dot).
   const [text, setText] = useState(String(value));
   useEffect(() => {
     if (Number(text.replace(',', '.')) !== value) setText(String(value));
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
-  const top = max ?? Infinity;
   return (
     <label className="field">
       {label}
       <div className="stepper">
-        <button type="button" aria-label={lessLabel ?? `Less ${label}`} disabled={value <= min} onClick={() => onChange(Math.max(min, round(value - step)))}>
-          -
+        <button type="button" aria-label={`Less ${label}`} onClick={() => onChange(Math.max(min, round(value - step)))}>
+          <Minus size={20} aria-hidden />
         </button>
         <input
           className="input num"
@@ -45,8 +86,8 @@ export function Stepper({ value, onChange, step = 1, min = 0, max, label, unit, 
           }}
           aria-label={label}
         />
-        <button type="button" aria-label={moreLabel ?? `More ${label}`} disabled={value >= top} onClick={() => onChange(Math.min(top, round(value + step)))}>
-          +
+        <button type="button" aria-label={`More ${label}`} onClick={() => onChange(round(value + step))}>
+          <Plus size={20} aria-hidden />
         </button>
         {unit && <span className="muted">{unit}</span>}
       </div>
@@ -120,8 +161,8 @@ export function WeekChart({ days, goalMin }: { days: DayTotal[]; goalMin: number
   );
 }
 
-export function LineChart({ points, unit }: { points: { label: string; v: number }[]; unit: string }) {
-  if (points.length < 2) return <p className="muted small">Log 2 or more weigh-ins to see your trend.</p>;
+export function LineChart({ points, unit, empty = 'Log 2 or more weigh-ins to see your trend.', marks }: { points: { label: string; v: number }[]; unit: string; empty?: string; marks?: boolean[] }) {
+  if (points.length < 2) return <p className="muted small">{empty}</p>;
   const W = 320;
   const H = 130;
   const vs = points.map((p) => p.v);
@@ -133,9 +174,16 @@ export function LineChart({ points, unit }: { points: { label: string; v: number
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`Trend in ${unit}`}>
       <path d={d} fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinejoin="round" />
-      {points.map((p, i) => (
-        <circle key={i} cx={x(i)} cy={y(p.v)} r={3} fill="var(--accent2)" />
-      ))}
+      {points.map((p, i) =>
+        marks?.[i] ? (
+          <g key={i}>
+            <circle cx={x(i)} cy={y(p.v)} r={6.5} fill="none" stroke="var(--accent2)" strokeWidth="2" />
+            <circle cx={x(i)} cy={y(p.v)} r={3.5} fill="var(--accent2)" />
+          </g>
+        ) : (
+          <circle key={i} cx={x(i)} cy={y(p.v)} r={3} fill={marks ? "var(--accent)" : "var(--accent2)"} />
+        ),
+      )}
       <text x={10} y={H - 4} fontSize="10" fill="var(--muted)">
         {points[0].label}
       </text>
@@ -146,9 +194,11 @@ export function LineChart({ points, unit }: { points: { label: string; v: number
   );
 }
 
-export const ICONS: Record<string, string> = {
-  reps: '💪',
-  time: '⏱️',
-  weight_reps: '🏋️',
-  distance: '🏃',
-};
+/** Small round button used for edit / delete on list rows. */
+export function IconBtn({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button className="btn ghost icon-btn" onClick={onClick} aria-label={label} title={label}>
+      {children}
+    </button>
+  );
+}
