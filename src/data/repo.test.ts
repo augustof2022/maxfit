@@ -2,7 +2,8 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { totalXp } from '../core/rules';
 import { db } from './db';
-import { addEquipment, deleteEquipment, ensureSeed, exportAll, finishSession, importAll, logSet, setMode, startSession } from './repo';
+import { STARTER_IDS } from '../core/exercises';
+import { addEquipment, deleteEquipment, ensureSeed, ensureStarters, exportAll, finishSession, importAll, logSet, setMode, startSession } from './repo';
 
 beforeEach(async () => {
   await Promise.all([db.profile.clear(), db.locations.clear(), db.sessions.clear(), db.sets.clear(), db.weights.clear(), db.equipment.clear(), db.meta.clear()]);
@@ -109,5 +110,27 @@ describe('equipment library', () => {
     delete backup.equipment;
     await importAll(JSON.stringify(backup));
     expect(await db.profile.get('me')).toBeTruthy();
+  });
+});
+
+describe('starter moves for existing users', () => {
+  it('app start adds missing starters, keeps old ids, does not bump updatedAt', async () => {
+    await db.profile.update('me', { unlocked: ['retired_move', STARTER_IDS[0]], updatedAt: 1234 });
+    await ensureSeed();
+    const p = (await db.profile.get('me'))!;
+    expect(p.unlocked[0]).toBe('retired_move');
+    for (const id of STARTER_IDS) expect(p.unlocked).toContain(id);
+    expect(new Set(p.unlocked).size).toBe(p.unlocked.length);
+    expect(p.updatedAt).toBe(1234);
+  });
+  it('no write when nothing is missing', async () => {
+    expect(await ensureStarters()).toBe(false);
+  });
+  it('a restored old backup gets the starters', async () => {
+    const json = JSON.parse(await exportAll());
+    json.profile[0].unlocked = ['push_up'];
+    await importAll(JSON.stringify(json));
+    const p = (await db.profile.get('me'))!;
+    for (const id of STARTER_IDS) expect(p.unlocked).toContain(id);
   });
 });

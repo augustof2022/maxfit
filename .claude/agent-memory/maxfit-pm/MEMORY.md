@@ -12,3 +12,4 @@ Keep under 200 lines. Remove lines that are no longer true.
 - 2026-11-17: Agent files created mid-session cannot be called as subagent types until the next session. Use general-purpose: "read <agent file> and act as that agent".
 - 2026-11-17: Renz's Supabase project is shared with a notes app. Ask before applying migrations; prefix MaxFit objects with maxfit_.
 - 2026-11-17: First code review found 10 issues (5 in sync) that 27 unit + 16 e2e tests missed. Always run code-reviewer before calling a feature done, and add tests for every finding.
+- 2026-11-29: Never run git stash while workers edit the tree (I did; restored in 5 s, no loss). Commit only after all parallel workers on shared files finish.

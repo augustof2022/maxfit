@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Stepper } from '../components/ui';
 import { PlaceEditor } from '../components/PlaceEditor';
 import { CATEGORIES, EQUIPMENT, equipmentName, knownEquipment } from '../core/equipment';
+import { weekGoal } from '../core/calendar';
 import type { Location } from '../core/types';
 import { deleteEquipment, exportAll, importAll, updateProfile, updateSettings, wipeLocal } from '../data/repo';
 import type { Game } from '../data/useGame';
@@ -140,6 +141,12 @@ export function SettingsScreen({ game, toast }: { game: Game; toast: (t: string)
             </label>
           </div>
         )}
+      </section>
+
+      <section className="card stack" aria-label="Week streak">
+        <h2>Week streak</h2>
+        <Stepper label="A week counts at" unit="days" value={weekGoal(s)} min={1} max={7} step={1} lessLabel="Fewer days" moreLabel="More days" onChange={(v) => updateSettings({ weekGoalDays: weekGoal({ weekGoalDays: v }) })} />
+        <p className="small muted">Weeks run Sunday to Saturday. A week with this many workout days adds 1 to your week streak. A workout day is any day you finish a session.</p>
       </section>
 
       <section className="card stack" aria-label="Daily goal">

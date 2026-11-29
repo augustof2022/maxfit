@@ -4,6 +4,8 @@
 
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { db, SYNC_TABLES, type SyncTable } from '../data/db';
+import { STARTER_IDS } from '../core/exercises';
+import { withStarters } from '../core/starters';
 import { mergeRow } from './merge';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -89,6 +91,9 @@ async function applyRemote(rows: { tbl: string; id: string; data: Row }[]): Prom
     if (!SYNC_TABLES.includes(tbl)) continue;
     const table = db[tbl] as any;
     const merged = mergeRow(tbl, (await table.get(r.id)) as Row | undefined, r.data);
+    // A profile from an older app version may lack today's starter moves: top them up.
+    // updatedAt is left as merged (see ensureStarters in repo.ts for why).
+    if (merged && tbl === 'profile') merged.unlocked = withStarters(merged.unlocked as string[] | undefined, STARTER_IDS);
     if (merged) {
       await table.put(merged);
       n++;

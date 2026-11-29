@@ -244,7 +244,7 @@ Weeks run Sunday to Saturday. A week with this many workout days adds 1 to
 your week streak. A workout day is any day you finish a session.   (small muted)
 ```
 - `<section className="card stack" aria-label="Week streak">`
-- `Stepper label="A week counts at" unit="days" value={s.weekTargetDays ?? 3} min={1} max={7} step={1}`
+- `Stepper label="A week counts at" unit="days" value={s.weekGoalDays ?? 3} min={1} max={7} step={1}`
 - `−` is disabled at 1 and `+` is disabled at 7 (needs the new `max` prop, 4.2). Typed values are rounded and clamped to 1–7.
 - Button names: `lessLabel="Fewer days"`, `moreLabel="More days"` (new optional props; the default stays "Less {label}"/"More {label}", so the current e2e test keeps working).
 - No claim that 3 is "recommended": there is no source in `docs/RESEARCH.md` for weekly frequency. 3 is Renz's choice.
@@ -258,7 +258,7 @@ your week streak. A workout day is any day you finish a session.   (small muted)
 // types.ts
 export type BodyPart = 'chest'|'back'|'shoulders'|'biceps'|'triceps'|'forearms'|'abs'|'legs'|'glutes'|'calves'|'cardio'|'mobility';
 interface Exercise { /* existing */ bodyPart: BodyPart; rank: number /* 1 = easiest in its body part; ignored for tier 0 */ }
-interface Settings { /* existing */ weekTargetDays?: number /* 1–7, read as ?? 3 */ }
+interface Settings { /* existing */ weekGoalDays?: number /* 1–7, read as ?? 3 */ }
 
 // exercises.ts (data owned by game-designer + fitness-coach)
 export const BODY_PARTS: { id: BodyPart; name: string }[]; // order + names exactly as in 2.3

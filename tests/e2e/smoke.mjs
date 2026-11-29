@@ -40,6 +40,22 @@ try {
   check('Starter: 2 exercises unlocked', await page.getByText('2 exercises unlocked').isVisible());
   await shot('01-home');
 
+  // Week streak card (spec 2026-11-29 §1): compact view, empty state, fold check, month toggle.
+  const ws = page.getByTestId('week-streak');
+  check('Week streak card shows on Home', await ws.isVisible());
+  check('Empty week copy', (await page.getByTestId('week-status').textContent()) === 'Train 3 days this week to start your week streak.');
+  const startBox = await page.getByRole('button', { name: 'Start session' }).boundingBox();
+  check('Start session is above the fold at 390x844', !!startBox && startBox.y >= 0 && startBox.y + startBox.height <= 780, startBox ? `bottom y=${Math.round(startBox.y + startBox.height)}` : 'no box');
+  const wsBox = await ws.boundingBox();
+  check('Week card sits under Start session', !!wsBox && !!startBox && wsBox.y > startBox.y + startBox.height, wsBox ? `card top y=${Math.round(wsBox.y)}` : '');
+  await page.screenshot({ path: `${OUT}/home-week-empty.png` });
+  await page.getByRole('button', { name: 'Show month ▾' }).click();
+  check('Month view toggles on', (await page.locator('table.cal').count()) === 1 && (await page.getByRole('button', { name: 'Show this week ▴' }).getAttribute('aria-expanded')) === 'true');
+  check('No future months (› disabled)', await page.getByRole('button', { name: /^Next month/ }).isDisabled());
+  check('No sessions: ‹ disabled on this month', await page.getByRole('button', { name: /^Previous month/ }).isDisabled());
+  await page.getByRole('button', { name: 'Show this week ▴' }).click();
+  check('Month view toggles off', (await page.locator('table.cal').count()) === 0 && (await page.locator('ol.strip').count()) === 1);
+
   // Train: location picker -> Home has no dumbbells
   await page.getByRole('button', { name: 'Start session' }).click();
   await page.getByRole('heading', { name: 'Train' }).waitFor();
@@ -99,6 +115,50 @@ try {
   await page.getByRole('button', { name: 'Open mystery chest' }).click();
   await shot('07-summary');
   await page.getByRole('button', { name: 'Done' }).click();
+
+  // Week streak after the first finished session: today's cell is filled, "1/N this week".
+  // N = 3, except in the very first week, which needs only the days left (Fri: 2, Sat: 1).
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Home' }).click();
+  const todayKey = await page.evaluate(async () => (await import('/src/core/rules.ts')).dayKey(Date.now()));
+  const firstNeed = Math.min(3, 7 - new Date(`${todayKey}T00:00:00Z`).getUTCDay());
+  const todayCell = page.locator(`ol.strip [data-day="${todayKey}"]`);
+  check("Today's cell is marked after a session", (await todayCell.getAttribute('class'))?.split(' ').includes('on') ?? false);
+  const status1 = (await page.getByTestId('week-status').textContent()) ?? '';
+  check(`"1/${firstNeed} this week" shows`, status1.startsWith(`1/${firstNeed} this week`), status1);
+  await page.getByText(/Run \/ walk saved/).waitFor({ state: 'hidden', timeout: 8000 }).catch(() => {});
+  await page.screenshot({ path: `${OUT}/home-week-compact.png` });
+  await page.getByRole('button', { name: 'Show month ▾' }).click();
+  check('Month grid marks today', (await page.locator(`table.cal [data-day="${todayKey}"]`).getAttribute('class'))?.split(' ').includes('on') ?? false);
+  check('Current week row shows its count', (await page.locator('table.cal tr.now [data-testid="week-cell"]').textContent())?.includes(`1/${firstNeed}`) ?? false);
+  await page.getByTestId('week-streak').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await page.screenshot({ path: `${OUT}/home-week-month.png` });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.reload();
+  await page.getByTestId('week-streak').waitFor();
+  check('Month view is remembered after reload', (await page.locator('table.cal').count()) === 1);
+  await page.getByRole('button', { name: 'Show this week ▴' }).click();
+
+  // Settings stepper: stays in 1–7; changing it updates Home.
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const weekBox = page.getByRole('textbox', { name: 'A week counts at', exact: true });
+  check('Week setting defaults to 3', (await weekBox.inputValue()) === '3');
+  await page.getByRole('button', { name: 'Fewer days' }).click();
+  await page.getByRole('button', { name: 'Fewer days' }).click();
+  await page.waitForTimeout(200);
+  check('Week setting stops at 1', (await weekBox.inputValue()) === '1' && (await page.getByRole('button', { name: 'Fewer days' }).isDisabled()));
+  await weekBox.fill('9');
+  await page.waitForTimeout(300);
+  check('Typed 9 is clamped to 7', (await weekBox.inputValue()) === '7' && (await page.getByRole('button', { name: 'More days' }).isDisabled()));
+  await weekBox.fill('2');
+  await page.waitForTimeout(300);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Home' }).click();
+  const status2 = (await page.getByTestId('week-status').textContent()) ?? '';
+  const need2 = Math.min(2, firstNeed);
+  check('Setting 2 updates the Home copy', need2 === 1 ? status2.includes('Week counted') : status2.startsWith('1/2 this week'), status2);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'More days' }).click();
+  await page.waitForTimeout(200);
+  check('Week setting back to 3', (await weekBox.inputValue()) === '3');
 
   // Weight + BMI
   await page.getByRole('button', { name: 'Body' }).click();

@@ -19,17 +19,18 @@ export function Bar({ value, max }: { value: number; max: number }) {
   );
 }
 
-export function Stepper({ value, onChange, step = 1, min = 0, label, unit }: { value: number; onChange: (v: number) => void; step?: number; min?: number; label: string; unit?: string }) {
+export function Stepper({ value, onChange, step = 1, min = 0, max, label, unit, lessLabel, moreLabel }: { value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number; label: string; unit?: string; lessLabel?: string; moreLabel?: string }) {
   // Keep the typed text so "12." can become "12.5" (a number-only state would drop the dot).
   const [text, setText] = useState(String(value));
   useEffect(() => {
     if (Number(text.replace(',', '.')) !== value) setText(String(value));
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  const top = max ?? Infinity;
   return (
     <label className="field">
       {label}
       <div className="stepper">
-        <button type="button" aria-label={`Less ${label}`} onClick={() => onChange(Math.max(min, round(value - step)))}>
+        <button type="button" aria-label={lessLabel ?? `Less ${label}`} disabled={value <= min} onClick={() => onChange(Math.max(min, round(value - step)))}>
           -
         </button>
         <input
@@ -44,7 +45,7 @@ export function Stepper({ value, onChange, step = 1, min = 0, label, unit }: { v
           }}
           aria-label={label}
         />
-        <button type="button" aria-label={`More ${label}`} onClick={() => onChange(round(value + step))}>
+        <button type="button" aria-label={moreLabel ?? `More ${label}`} disabled={value >= top} onClick={() => onChange(Math.min(top, round(value + step)))}>
           +
         </button>
         {unit && <span className="muted">{unit}</span>}

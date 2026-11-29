@@ -4,6 +4,7 @@
 import { EXERCISE_BY_ID, STARTER_IDS } from '../core/exercises';
 import { EQUIPMENT } from '../core/equipment';
 import { activeSeconds, newLive, switchMode, totals } from '../core/live';
+import { withStarters } from '../core/starters';
 import {
   availableExercises,
   betterThan,
@@ -30,6 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
   vibrate: true,
   workoutReminder: { enabled: false, time: '18:00', days: [1, 2, 3, 4, 5, 6] },
   weighReminder: { enabled: false, time: '07:00', day: 0 },
+  weekGoalDays: 3,
 };
 
 /** Seed rows use updatedAt 0, so any real copy from the cloud wins over them. */
@@ -50,10 +52,29 @@ export function defaultProfile(now = 0): Profile {
   };
 }
 
-/** First run: create the profile and two starter locations. */
+/**
+ * Give an existing profile any starter move it is missing (a new app version can add starters).
+ * Only writes when something is missing. It does NOT bump updatedAt: a stale local profile must
+ * not win last-write-wins over newer cloud edits (name, settings). Other devices add the same
+ * starters themselves, and the sync merge keeps unlocks as a union, so nothing is lost.
+ * Run inside a transaction that includes db.profile (or on its own).
+ */
+export async function ensureStarters(): Promise<boolean> {
+  return db.transaction('rw', db.profile, async () => {
+    const p = await db.profile.get('me');
+    if (!p) return false;
+    const unlocked = withStarters(p.unlocked, STARTER_IDS);
+    if (unlocked === p.unlocked) return false;
+    await db.profile.update('me', { unlocked });
+    return true;
+  });
+}
+
+/** App start: create the profile and two starter locations, and top up starter moves. */
 export async function ensureSeed(): Promise<void> {
   await db.transaction('rw', db.profile, db.locations, async () => {
     if (!(await db.profile.get('me'))) await db.profile.put(defaultProfile());
+    else await ensureStarters();
     if ((await db.locations.count()) === 0) {
       // Fixed ids: the same seed on two devices is the same row, not a duplicate.
       const home: Location = { id: 'home', name: 'Home', kind: 'home', equipment: ['mat'], updatedAt: 0 };
@@ -394,6 +415,8 @@ export async function importAll(json: string): Promise<void> {
       const gone = current.filter((r) => !keep.has(r.id) && !r.deleted).map((r) => ({ ...r, deleted: true, updatedAt: now }));
       await table.bulkPut([...data[t].map((r: any) => ({ ...r, updatedAt: now })), ...gone]);
     }
+    // A backup from before a ladder change may lack today's starter moves.
+    await ensureStarters();
   });
   // Old backups had profile.xp; XP is now derived from sessions, so the field is ignored.
 }

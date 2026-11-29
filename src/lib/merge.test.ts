@@ -29,3 +29,27 @@ describe('sync merge', () => {
     expect(mergeRow('profile', local, remote)).toBeNull();
   });
 });
+
+describe('sync merge: unlocks stay a union in both directions', () => {
+  const NEW_STARTERS = ['wall_push_up', 'goblet_squat'];
+  it('local has new starters, remote (older app) is newer but lacks them: keep them and push back', () => {
+    const local = { id: 'me', updatedAt: 100, unlocked: ['push_up', ...NEW_STARTERS], cosmetics: ['ember'] };
+    const remote = { id: 'me', updatedAt: 200, unlocked: ['push_up', 'squat'], cosmetics: ['ember'], name: 'R' };
+    const m = mergeRow('profile', local, remote, 999)!;
+    expect(new Set(m.unlocked as string[])).toEqual(new Set(['push_up', 'squat', ...NEW_STARTERS]));
+    expect(m.name).toBe('R'); // newer remote fields still win
+    expect(m.updatedAt).toBe(999);
+  });
+  it('remote has ids local lacks, local is newer: union, local fields win', () => {
+    const local = { id: 'me', updatedAt: 300, unlocked: ['push_up'], cosmetics: ['ember'], name: 'L' };
+    const remote = { id: 'me', updatedAt: 200, unlocked: ['push_up', 'retired_move'], cosmetics: ['ember'] };
+    const m = mergeRow('profile', local, remote, 999)!;
+    expect(new Set(m.unlocked as string[])).toEqual(new Set(['push_up', 'retired_move']));
+    expect(m.name).toBe('L');
+  });
+  it('remote missing unlocked entirely never drops local ids', () => {
+    const local = { id: 'me', updatedAt: 100, unlocked: ['push_up', 'run'], cosmetics: ['ember'] };
+    const remote = { id: 'me', updatedAt: 200, cosmetics: ['ember'] };
+    expect(mergeRow('profile', local, remote, 999)!.unlocked).toEqual(['push_up', 'run']);
+  });
+});

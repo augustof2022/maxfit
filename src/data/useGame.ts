@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo } from 'react';
 import { availableExercises, buildStats, gearFor, habitTarget, levelProgress, avatarStage, dailyTotals, totalXp } from '../core/rules';
+import { weekGoal, weekStreak } from '../core/calendar';
 import { db } from './db';
 
 /** Everything the screens need, live from the local database. */
@@ -34,6 +35,7 @@ export function useGame() {
       location,
       available: availableExercises(profile.unlocked, location?.equipment ?? []),
       liveSets,
+      weekStreak: weekStreak(sessions, now, weekGoal(profile.settings)),
     };
   }, [profile, sessions, sets, locations]);
 

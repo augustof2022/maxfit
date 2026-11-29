@@ -1,6 +1,7 @@
 import type { Tab } from '../App';
 import { Avatar } from '../components/Avatar';
 import { Bar, WeekChart } from '../components/ui';
+import { WeekStreakCard } from '../components/WeekStreakCard';
 import { EXERCISE_BY_ID } from '../core/exercises';
 import { AVATAR_STAGES, COLORS, nextUnlockHints, STARTER_SESSIONS, dayKey } from '../core/rules';
 import type { Game } from '../data/useGame';
@@ -21,7 +22,7 @@ export function Home({ game, go }: { game: Game; go: (t: Tab) => void }) {
     <div className="stack">
       <div className="row between">
         <h1>{p.name ? `Hi, ${p.name}` : 'MaxFit'}</h1>
-        <span className="badge" title="Current streak">
+        <span className="badge" aria-label={`Day streak: ${d.stats.streak} day${d.stats.streak === 1 ? '' : 's'}`}>
           🔥 {d.stats.streak} day{d.stats.streak === 1 ? '' : 's'}
         </span>
       </div>
@@ -57,6 +58,8 @@ export function Home({ game, go }: { game: Game; go: (t: Tab) => void }) {
           {d.active ? 'Continue session' : 'Start session'}
         </button>
       </section>
+
+      <WeekStreakCard ws={d.weekStreak} />
 
       {weighDue && (
         <button className="banner small" style={{ textAlign: 'left', color: 'inherit' }} onClick={() => go('body')}>
