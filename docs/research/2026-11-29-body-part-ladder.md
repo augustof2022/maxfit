@@ -814,3 +814,83 @@ stay **C**. Pallof press: **C** (anti-rotation coaching practice).
 - Input reused: `fitness-coach` library (ids, names, several cues and safety notes),
   round-1/2 research (S1–S34). Pacing numbers go to `game-designer`; cues to `fitness-coach` for a final
   read; code to `maxfit-pm`.
+
+## 14. Addendum 2026-11-30: curl-up path and casual-user gaps (game-designer questions)
+
+Real goal: a casual user (3 days a week) should earn a first bodyweight step in every group by
+day 90, without making any move unsafe or re-locking anything. Data: `scripts/research/proposal.ts`
+(updated, `ALL CHECKS PASS`, 0 stuck moves in all 5 kits). Game-designer copies the 4 rules into
+`src/core/exercises.ts` and owns the session counts (pacing).
+
+### 14.1 Answer table
+
+| # | Move (first bodyweight step) | Verdict | Exact rule (old rule stays first branch) | Grade |
+|---|---|---|---|---|
+| 1 | `curl_up` | **OK as built** | `any[ all[dead_bug 8 reps, 2 sessions], streak 2 days ]` | B (curl-up: best muscle work per spine load, S42); [My suggestion] for the numbers |
+| 2 | `close_grip_push_up` (triceps) | **(a) add a session branch** | `any[ main, all[close_incline_push_up 15 reps, 4 sessions], all[push_up 11 reps, 14 sessions] ]` | B (S31 narrow hands = more triceps; S9 load is set by body angle, not hand width); numbers [My suggestion] |
+| 3 | `sumo_squat` (legs) | **(a)** | `any[ main (squat 12 + 6 sessions), all[squat 10 reps, 18 sessions] ]` | A for 10 reps = a full novice set (S1, 8–12 RM); C for the gate; numbers [My suggestion] |
+| 4 | `marching_glute_bridge` (glutes) | **(a)** | `any[ main (glute bridge 15), all[glute_bridge 10 reps, 22 sessions] ]` | A for 10 reps (S1); C for the gate; numbers [My suggestion] |
+| 5 | `single_leg_calf_raise` (calves) | **(a)** | `any[ all[(calf_raise 25 OR step_calf_raise 20), 4 sessions], all[calf_raise 11 reps, 26 sessions] ]` | B (S40: healthy adults already do ~21–24 one-leg heel rises); C for the gate; numbers [My suggestion] |
+
+Measure is `reps` for every record (each parent's main measure). New gate values are free on their
+parent (push-up 11, squat 10, glute bridge 10, calf raise 11), so they do not open with another move.
+
+### 14.2 Why
+
+**Curl-up (Q1).** The curl-up is the low-load entry to trunk flexion; in a lab study of 12 ab
+exercises the partial curl-up gave the best muscle work for the least low-back compression (S42).
+It needs no strength gate for safety; the dead-bug gate was only order, and it was my suggestion.
+"2 days in a row" counts any session, not two ab sessions, so it does not mean training the same
+muscle hard on back-to-back days (the ACSM 48 h rest between hard sessions for one muscle group,
+S35, is about training-intensity work; a small 2 s curl-up hold is low load). Keep the cue as it is
+(small lift, hold 2 s). Do not copy a streak-only path to `sit_up` or `leg_raise` (more spine or hip
+flexor load). Note: the sim's casual user trains Mon–Tue–Wed, so it gets the streak on day 2; a
+Mon/Wed/Fri user never has a 2-day streak and takes the dead bug 8 + 2 sessions path. Both are fine.
+
+**Casual gaps (Q2) — options.** (b) lower the readiness gate: rejected, it would change main's gates
+(must stay) and speed up everyone. (c) accept: half right. A user who trains a group once every
+~9 days progresses slowly (ACSM: each muscle group 2–3 days a week, S1/S35; higher weekly frequency
+gave more growth when volume was not matched, S43), so slower unlocks are honest. But 4 groups with
+no step in 90 days is a habit risk, and Boss R's first goal is the habit. (a) **picked**: a lower
+record that is still one full novice set (10–11 reps, inside 8–12 RM, S1) on the **same movement
+pattern**, plus more sessions as proof of showing up. Each child is a small step from its parent:
+sumo squat = squat stance change; marching bridge = bridge with one foot lifted; close-grip push-up =
+floor push-up with the hands moved in (same body angle, so about the same load, S9); single-leg calf
+raise = a normal-function clinical test most healthy adults pass at 20+ reps (S40). For triceps I
+used the floor push-up, not the close-hand incline push-up, as the parent: table height carries much
+less body weight than the floor (S9), so incline reps do not prove floor readiness; and I did not
+open `chair_dip` earlier (shoulder end-range load, cue already says stop if it hurts).
+
+**Ranges for game-designer.** Science allows record 9–11 reps (squat, bridge, push-up) and 10–12
+(calf raise), and any session count of 12 or more (about 4 weeks at 3 days a week) [My suggestion].
+The counts 14 / 18 / 22 / 26 are staggered only so the four paths do not open on the same day
+[Design choice]; tune them freely inside the range.
+
+### 14.3 Sim check (scratch copy of the repo, not committed; same sim)
+
+`npm run balance` on a scratch `exercises.ts` with the 4 rules above:
+
+| Run | Before: triceps / legs / glutes / calves first step | After |
+|---|---|---|
+| casual groups | never / never / never / never | day 43 / 72 / 73 / 87 |
+| casual hints | never / never / never / never | day 64 / never / never / never |
+| steady groups | day 44 / 26 / 38 / 73 | day 16 / 20 / 25 / 30 |
+| home groups | day 44 / 26 / 38 / 73 | day 16 / 20 / 25 / 30 |
+| home hints | day 33 / 48 / never / never | day 16 / 48 / 34 / 39 |
+
+- Casual "hints" still gets no legs, glutes or calves step: that user model almost never trains
+  those groups, and no training should mean no unlock (option c holds there).
+- Steady/home users also get these steps earlier; that is sound (the gate is still a full set + many
+  sessions). Steady groups went from days with 3+ unlocks 22, 25, 44 (max 4) to 22, 25 (4), 44 (4);
+  pacing is game-designer's call. **[Not checked]**: unit tests and the repo's own balance runs (no
+  code edits here).
+
+### 14.4 New sources (search only; full texts not opened, unm.edu and PubMed blocked here)
+
+| Code | Source | What we use | Link | Grade |
+|---|---|---|---|---|
+| S42 | Axler CT, McGill SM. Low back loads over a variety of abdominal exercises: searching for the safest abdominal challenge. *Med Sci Sports Exerc* 1997 (issue and pages not checked). 9 people, 12 exercises; partial curl-ups had the best muscle challenge to spine compression ratio; no single exercise trained all ab muscles at low load | Curl-up is safe as an early ab step | [abstract index](https://acnpsearch.tweb-dev.unibo.it/singlejournalindex/7588015) | B |
+| S43 | Schoenfeld BJ, Ogborn D, Krieger JW. Effects of resistance training frequency on measures of muscle hypertrophy: a systematic review and meta-analysis. *Sports Med* 2016;46(11):1689–1697. Higher frequency gave a larger effect when volume was not matched; later work finds little difference when volume is matched | Training a group rarely = slower progress, so slower unlocks are honest | [PubMed 27102172](https://pubmed.ncbi.nlm.nih.gov/27102172/) | A |
+
+S35's "48 h between sessions for the same muscle group" is confirmed only in a secondary summary
+(Kravitz, UNM), not in the Garber text itself: treat that detail as **search only**.
