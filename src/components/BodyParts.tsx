@@ -33,12 +33,18 @@ export function SafetyLine() {
   return <p className="small muted safety">Pain? Stop and talk to a doctor.</p>;
 }
 
-/** The 12 group tiles, always all of them, in Renz's order. `focusId` = the tile to focus (coming back). */
-export function BodyPartIndex({ groups, count, onPick, focusId }: { groups: BodyPartView[]; count: (g: BodyPartView) => number; onPick: (id: BodyPart) => void; focusId?: BodyPart | null }) {
+/**
+ * The 12 group tiles, always all of them, in Renz's order. `focusId` = the tile to focus (coming back).
+ * Focus is a one-time event: `onFocused` tells the parent to clear it, so a re-mount (the search cleared)
+ * never steals focus from the search box.
+ */
+export function BodyPartIndex({ groups, count, onPick, focusId, onFocused }: { groups: BodyPartView[]; count: (g: BodyPartView) => number; onPick: (id: BodyPart) => void; focusId?: BodyPart | null; onFocused?: () => void }) {
   const refs = useRef(new Map<BodyPart, HTMLButtonElement>());
   useEffect(() => {
-    if (focusId) refs.current.get(focusId)?.focus();
-  }, [focusId]);
+    if (!focusId) return;
+    refs.current.get(focusId)?.focus();
+    onFocused?.();
+  }, [focusId]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <ul className="bp-grid" aria-label="Body parts">
       {groups.map((g) => {
@@ -75,12 +81,17 @@ export function BodyPartIndex({ groups, count, onPick, focusId }: { groups: Body
   );
 }
 
-/** "‹ Body parts   Abs & core   2 open". The title takes focus when the group is opened from a tile. */
-export function BodyPartHead({ name, count, onBack, focus }: { name: string; count: number; onBack: () => void; focus: boolean }) {
+/**
+ * "‹ Body parts   Abs & core   2 open". The title takes focus once when the group is opened from a tile;
+ * `onFocused` clears the request (see BodyPartIndex).
+ */
+export function BodyPartHead({ name, count, onBack, focus, onFocused }: { name: string; count: number; onBack: () => void; focus: boolean; onFocused?: () => void }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (focus) title.current?.focus({ preventScroll: true });
-  }, [focus]);
+    if (!focus) return;
+    title.current?.focus({ preventScroll: true });
+    onFocused?.();
+  }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="bp-head">
       <button className="btn secondary sm" onClick={onBack} aria-label="Back to body parts">
@@ -97,8 +108,12 @@ export function BodyPartHead({ name, count, onBack, focus }: { name: string; cou
 /** Nameless: a lock, "Next surprise", what it needs and how far. Not a button. */
 export function LockedTeaser({ next }: { next: NextInGroup }) {
   const current = Math.floor(next.current);
+  // Screen readers in browse mode skip aria-label on a plain <li>, so the sentence is real (hidden) text.
   return (
-    <li className="row-item locked" aria-label={`Next surprise. Needs ${next.text}. ${current} of ${next.needed}.`}>
+    <li className="row-item locked">
+      <span className="vh">
+        Next surprise. Needs {next.text}. {current} of {next.needed}.
+      </span>
       <span className="ico" aria-hidden>
         <Lock size={20} strokeWidth={2} />
       </span>

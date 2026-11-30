@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BODY_PART_NAME, EXERCISE_BY_ID } from '../core/exercises';
 import { BodyPartGroup, BodyPartHead, BodyPartIndex, SafetyLine } from '../components/BodyParts';
 import { knownEquipment } from '../core/equipment';
@@ -133,7 +133,11 @@ function ActiveSession({ game, toast, onFinished, session }: Props & { session: 
   const sessionEq = game.locations.find((l) => l.id === session.locationId)?.equipment;
   const groups = useMemo(() => groupByBodyPart(d.unlocked, d.stats, sessionEq ?? []), [d.unlocked, d.stats, sessionEq]);
   const [bp, setBp] = useState<BodyPart | null>(null);
+  // One-time focus request: the head or tile that takes it clears it (see BodyParts).
   const [bpFocus, setBpFocus] = useState<{ head: boolean; tile: BodyPart | null }>({ head: false, tile: null });
+  const bpFocused = useCallback(() => setBpFocus({ head: false, tile: null }), []);
+  // Typed-but-unlogged numbers per exercise, so they survive Back to the body-part grid and re-opening.
+  const drafts = useRef(new Map<string, Partial<WorkSet>>());
   const bpGroup = bp ? groups.find((g) => g.id === bp)! : null;
   const moreCount = groups.reduce((n, g) => n + g.open.filter((e) => !planIds.has(e.id)).length, 0);
   const [hist, setHist] = useState<Exercise | null>(null);
@@ -225,6 +229,8 @@ function ActiveSession({ game, toast, onFinished, session }: Props & { session: 
         onRest={() => goRest(e.id)}
         session={session}
         onLogged={onLogged}
+        draft={drafts.current.get(e.id)}
+        onDraft={(v) => drafts.current.set(e.id, v)}
       />
     );
   }
@@ -306,6 +312,7 @@ function ActiveSession({ game, toast, onFinished, session }: Props & { session: 
                 name={bpGroup.name}
                 count={bpGroup.open.filter((e) => !planIds.has(e.id)).length}
                 focus={bpFocus.head}
+                onFocused={bpFocused}
                 onBack={() => {
                   setBpFocus({ head: false, tile: bp });
                   setBp(null);
@@ -324,6 +331,7 @@ function ActiveSession({ game, toast, onFinished, session }: Props & { session: 
               groups={groups}
               count={(g) => g.open.filter((e) => !planIds.has(e.id)).length}
               focusId={bpFocus.tile}
+              onFocused={bpFocused}
               onPick={(id) => {
                 setBp(id);
                 setBpFocus({ head: true, tile: null });
@@ -412,9 +420,12 @@ interface CardProps {
   onRest: () => Promise<void>;
   session: Session;
   onLogged: (m: string, exerciseId: string) => void;
+  /** The numbers typed last time this card was open (kept by the session). */
+  draft?: Partial<WorkSet>;
+  onDraft?: (v: Partial<WorkSet>) => void;
 }
 
-function ExerciseCard({ ex, groupLine, ms, beat, goals, known, rec, sets, open, inPlan, planItem, mode, settings, onToggle, onHistory, onWork, onRest, session, onLogged }: CardProps) {
+function ExerciseCard({ ex, groupLine, ms, beat, goals, known, rec, sets, open, inPlan, planItem, mode, settings, onToggle, onHistory, onWork, onRest, session, onLogged, draft, onDraft }: CardProps) {
   const baseTarget = nextTarget(ex, rec, ms, goals, beat);
   const planTarget = planItem && hasTarget(planItem.target) ? planItem.target : null;
   const [timing, setTiming] = useState(false);
@@ -424,7 +435,10 @@ function ExerciseCard({ ex, groupLine, ms, beat, goals, known, rec, sets, open, 
   const [demo, setDemo] = useState(false);
   // The plan's own target (when set) goes in the boxes; else the number to beat.
   const fromTarget = (): Partial<WorkSet> => ({ reps: baseTarget.reps, seconds: baseTarget.seconds, weightKg: baseTarget.weightKg, distanceKm: baseTarget.distanceKm, ...(planTarget ?? {}) });
-  const [v, setV] = useState<Partial<WorkSet>>(fromTarget);
+  const [v, setV] = useState<Partial<WorkSet>>(() => draft ?? fromTarget());
+  useEffect(() => {
+    onDraft?.(v);
+  }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
   // Same-weight / same-distance: the record and the number to beat follow the weight or distance typed now.
   const typedLevel = levelOf(beat, v);
   const target = beat.kind === 'same' && typedLevel !== null ? nextTarget(ex, rec, ms, goals, beat, typedLevel) : baseTarget;
@@ -440,10 +454,15 @@ function ExerciseCard({ ex, groupLine, ms, beat, goals, known, rec, sets, open, 
   const [editing, setEditing] = useState<WorkSet | null>(null);
   const [glow, setGlow] = useState(false);
 
-  // Keep inputs on the new target after a record is beaten or the measures change.
+  // Keep inputs on the new target after a record is beaten or the measures change. Only on a real change
+  // (not on mount, so a kept draft stays; a key, not a flag, so StrictMode's double effect run is safe).
+  const resetKey = `${rec?.bestSet?.id}|${ms.join()}|${JSON.stringify(beat)}`;
+  const lastResetKey = useRef(resetKey);
   useEffect(() => {
+    if (lastResetKey.current === resetKey) return;
+    lastResetKey.current = resetKey;
     setV(fromTarget());
-  }, [rec?.bestSet?.id, ms.join(), JSON.stringify(beat)]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [resetKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const last = rec?.last;
   const cardio = isCardioFlow(ms, beat);

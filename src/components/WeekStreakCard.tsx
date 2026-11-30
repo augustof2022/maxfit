@@ -117,9 +117,9 @@ function weekCell(w: WeekInfo): { text: string; cls: string; sr: string; tick?: 
     case 'counted':
       return { text: `${Math.min(w.days, w.need)}/${w.need}`, cls: 'wk good', sr: `${w.days} workout ${w.days === 1 ? 'day' : 'days'}, week counted`, tick: true };
     case 'in_progress':
-      return { text: `${w.days}/${w.need}`, cls: 'wk now', sr: `${w.days} of ${w.need} days so far` };
+      return { text: `${w.days}/${w.need}`, cls: 'wk now', sr: `${w.days} of ${w.need} ${w.need === 1 ? 'day' : 'days'} so far` };
     case 'missed':
-      return { text: `${w.days}/${w.need}`, cls: 'wk', sr: `${w.days} of ${w.need} days` };
+      return { text: `${w.days}/${w.need}`, cls: 'wk', sr: `${w.days} of ${w.need} ${w.need === 1 ? 'day' : 'days'}` };
     default:
       return { text: '', cls: 'wk', sr: '' };
   }

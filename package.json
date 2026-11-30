@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "node tests/e2e/smoke.mjs",
+    "e2e:upgrade": "node tests/e2e/upgrade.mjs",
     "balance": "tsx scripts/balance-sim.ts",
     "cap:sync": "npm run build && npx cap sync android",
     "cap:android": "npx cap add android",

@@ -357,7 +357,20 @@ try {
   check('Abs & core: Standing knee raise then Dead bug (rank order), each with + Add', absRows.indexOf('Standing knee raise') === 0 && absRows.indexOf('Dead bug') === 1 && (await page.getByRole('button', { name: 'Add Dead bug' }).count()) === 1 && (await page.getByRole('button', { name: 'Add Standing knee raise' }).count()) === 1, absRows.join(','));
   check('Group view: Bodyweight and With equipment ladders with "Lv r/of"', (await page.getByRole('heading', { name: /^Bodyweight\s*Level \d+ of \d+$/, level: 4 }).count()) === 1 && (await page.getByRole('heading', { name: /^With equipment/, level: 4 }).count()) === 1, (await page.locator('.picker h4').allInnerTexts()).join(' | '));
   check('Focus moves to the group title on open', (await page.evaluate(() => document.activeElement?.id)) === 'bp-title');
-  const teaser = page.getByRole('listitem', { name: /^Next surprise\. Needs / });
+  // Review S1: typing then clearing the search in a group view must keep focus in the search box (the title's
+  // focus is a one-time event), so the next key lands and the phone keyboard stays open.
+  const sbox = page.getByRole('searchbox', { name: 'Search exercises' });
+  await sbox.click();
+  await page.keyboard.type('d');
+  await page.keyboard.press('Backspace');
+  await page.getByRole('heading', { name: 'Abs & core', level: 3 }).waitFor();
+  const focusKept = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+  await page.keyboard.type('x');
+  const nextKey = await sbox.inputValue();
+  check('Search typed then cleared in a group: focus stays in the search box and the next key lands', focusKept === 'Search exercises' && nextKey === 'x', `focus=${focusKept} value=${nextKey}`);
+  await sbox.fill('');
+  await page.getByRole('heading', { name: 'Abs & core', level: 3 }).waitFor();
+  const teaser = page.locator('li.locked').filter({ hasText: /Next surprise\. Needs / });
   check('Next surprise teaser: "Needs:", a bar and current/needed, not a button', (await teaser.count()) >= 1 && /Needs: [\s\S]+\d+\/\d+/.test(await teaser.first().innerText()) && (await teaser.first().locator('.bar').count()) === 1 && (await teaser.first().getByRole('button').count()) === 0);
   check('Safety line once at the end of the group view', (await page.locator('.picker').getByText('Pain? Stop and talk to a doctor.', { exact: true }).count()) === 1 && (await page.locator('.picker').getByText('Pain? Stop and talk to a doctor.', { exact: true }).isVisible()));
   await page.waitForTimeout(400);
@@ -514,6 +527,14 @@ try {
   check('Open card shows the safety line under the cue', await more.locator('.ex-card.open').getByText('Pain? Stop and talk to a doctor.', { exact: true }).isVisible());
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${OUT}/session-more-by-body-part.png`, fullPage: true });
+  // Review nit 5: numbers typed but not logged survive Back to the grid and re-opening the group.
+  await more.locator('.ex-card.open input[aria-label="Reps"]').fill('17');
+  await page.getByRole('button', { name: 'Back to body parts' }).click();
+  await tile('Abs & core').click();
+  await page.getByRole('heading', { name: 'Abs & core', level: 3 }).waitFor();
+  if (!(await more.locator('.ex-card.open').count())) await more.getByRole('button', { name: /^Dead bug/ }).click();
+  const keptReps = await more.locator('.ex-card.open input[aria-label="Reps"]').inputValue();
+  check('Session: typed-but-unlogged reps kept after Back and re-opening the group', keptReps === '17', `reps=${keptReps}`);
   await more.getByRole('button', { name: 'Log set + rest' }).click();
   await page.getByText(/^(Set logged|🏆)/).first().waitFor();
   await dismissRewards();

@@ -7,6 +7,7 @@ import { UpdateBar } from './components/UpdateBar';
 import { ChartColumn, Dumbbell, House, PersonStanding, Settings, type LucideIcon } from './components/Icon';
 import { celebrate, CelebrateHost, rewardKey, type Reward } from './components/Celebrate';
 import { avatarStage, deriveGame, gearCount, gearFor } from './core/rules';
+import { EXERCISE_BY_ID } from './core/exercises';
 import { Home } from './screens/Home';
 import { Train } from './screens/Train';
 import { Progress } from './screens/Progress';
@@ -112,7 +113,8 @@ export default function App() {
     }
     if (!prevU || !prevG) return;
     const out: Reward[] = [
-      ...d.unlocked.filter((id) => !prevU.has(id)).map((exerciseId): Reward => ({ kind: 'exercise', exerciseId })),
+      // Starters (a promoted starter's gear rule met) never get a card, as in finishSession.
+      ...d.unlocked.filter((id) => !prevU.has(id) && EXERCISE_BY_ID[id]?.unlock.type !== 'start').map((exerciseId): Reward => ({ kind: 'exercise', exerciseId })),
       ...d.gear.filter((g) => !prevG.has(g)).map((gearId): Reward => ({ kind: 'gear', gearId })),
     ].filter((r) => !st.shown.has(rewardKey(r)));
     out.forEach((r) => st.shown.add(rewardKey(r)));

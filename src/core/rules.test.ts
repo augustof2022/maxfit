@@ -16,7 +16,9 @@ import {
   openChest,
   prFlags,
   profileScore,
+  describeRule,
   ruleMet,
+  ruleProgress,
   sessionXp,
   starterPlan,
   unlockedFrom,
@@ -373,5 +375,22 @@ describe('mystery chest', () => {
   it('challenge is met by a set at or above target', () => {
     expect(challengeMet({ exerciseId: 'push_up', target: 12, xp: 100 }, [set('push_up', { reps: 12 })])).toBe(true);
     expect(challengeMet({ exerciseId: 'push_up', target: 12, xp: 100 }, [set('push_up', { reps: 11 })])).toBe(false);
+  });
+});
+
+describe('rule text and progress for small groups (review nits, 2026-11-30)', () => {
+  const run = { type: 'record', exerciseId: 'run', value: 2, measure: 'distance' } as const;
+  const tread = { type: 'record', exerciseId: 'treadmill_run', value: 2, measure: 'distance' } as const;
+  it('no brackets when a group has one part (cooper_12min)', () => {
+    const text = describeRule(EXERCISE_BY_ID.cooper_12min.unlock);
+    expect(text).not.toMatch(/[()]/);
+    expect(text).toMatch(/ OR /);
+  });
+  it('keeps brackets around a nested OR next to another part', () => {
+    expect(describeRule({ type: 'all', rules: [{ type: 'any', rules: [run, tread] }, { type: 'sessions', count: 6 }] })).toMatch(/^\(.+ OR .+\) \+ Finish 6 sessions$/);
+  });
+  it('an OR with no progress yet shows its first part, never a made-up 0/1', () => {
+    const st = buildStats([], [], 0, T0);
+    expect(ruleProgress({ type: 'any', rules: [{ type: 'sessions', count: 3 }, { type: 'streak', days: 2 }] }, st)).toEqual({ current: 0, needed: 3 });
   });
 });

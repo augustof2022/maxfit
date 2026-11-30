@@ -509,9 +509,9 @@ export function ruleProgress(rule: UnlockRule, st: GameStats): { current: number
       return worst;
     }
     case 'any': {
-      // progress = the closest part
-      let bestP = { current: 0, needed: 1 };
-      for (const r of rule.rules) {
+      // progress = the closest part; with no progress yet, the first part (never a made-up "0/1").
+      let bestP = rule.rules.length ? ruleProgress(rule.rules[0], st) : { current: 0, needed: 1 };
+      for (const r of rule.rules.slice(1)) {
         const p = ruleProgress(r, st);
         if (p.current / p.needed > bestP.current / bestP.needed) bestP = p;
       }
@@ -552,10 +552,13 @@ export function describeRule(rule: UnlockRule, known: (id: string) => boolean = 
       return `${name}: ${fmtValues([m], { reps: rule.value, seconds: rule.value, distanceKm: rule.value, weightKg: rule.value })}${rule.loaded ? ' with weight' : ''} in one set`;
     }
     case 'all':
-      // Brackets around a nested OR, so "(A OR B) + C" never reads as "A OR (B + C)".
-      return rule.rules.map((r) => (r.type === 'any' ? `(${describeRule(r, known)})` : describeRule(r, known))).join(' + ');
-    case 'any':
-      return rule.rules.map((r) => (r.type === 'all' ? `(${describeRule(r, known)})` : describeRule(r, known))).join(' OR ');
+    case 'any': {
+      // Brackets around a nested group, so "(A OR B) + C" never reads as "A OR (B + C)".
+      // None when either side has one part: "all[any[A, B]]" reads "A OR B".
+      const other = rule.type === 'all' ? 'any' : 'all';
+      const part = (r: UnlockRule) => (r.type === other && rule.rules.length > 1 && r.rules.length > 1 ? `(${describeRule(r, known)})` : describeRule(r, known));
+      return rule.rules.map(part).join(rule.type === 'all' ? ' + ' : ' OR ');
+    }
   }
 }
 

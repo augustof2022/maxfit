@@ -5,7 +5,7 @@
 // search and filters kept, and the row shows "Added", so he can keep browsing and adding.
 // Only exercises he has unlocked AND can do with this place's equipment are listed.
 
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { fmtDay } from '../core/format';
 import { fmtValues, measuresFor } from '../core/measures';
 import { filterExercises, fitsKit, groupLine, kitLine, type PickerKit } from '../core/picker';
@@ -58,7 +58,9 @@ export function ExercisePicker({ game, locationId, added, onAdd }: { game: Game;
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState<BodyPart | null>(null);
   // Focus moves only on a tap (tile -> group title, Back -> the same tile), never when the search re-renders a view.
+  // One-time: the view that took focus clears it, so clearing the search never re-runs it (review S1).
   const [focus, setFocus] = useState<{ head: boolean; tile: BodyPart | null }>({ head: false, tile: null });
+  const focused = useCallback(() => setFocus({ head: false, tile: null }), []);
   const [kit, setKit] = useState<PickerKit>('any');
   const [configuring, setConfiguring] = useState<Exercise | null>(null);
   const [demo, setDemo] = useState<Exercise | null>(null);
@@ -133,7 +135,7 @@ export function ExercisePicker({ game, locationId, added, onAdd }: { game: Game;
           <input className="input" type="search" value={query} placeholder="Search exercises" aria-label="Search exercises" onChange={(e) => setQuery(e.target.value)} />
         </label>
         {view === 'group' && current ? (
-          <BodyPartHead name={current.name} count={current.open.filter((e) => ladders.includes(ladderOf(e))).length} onBack={back} focus={focus.head} />
+          <BodyPartHead name={current.name} count={current.open.filter((e) => ladders.includes(ladderOf(e))).length} onBack={back} focus={focus.head} onFocused={focused} />
         ) : (
           <>
             <div className="seg" role="radiogroup" aria-label="Equipment">
@@ -156,7 +158,7 @@ export function ExercisePicker({ game, locationId, added, onAdd }: { game: Game;
         )}
       </div>
 
-      {view === 'index' && <BodyPartIndex groups={groups} count={(g) => g.open.filter((e) => fitsKit(e, kit)).length} onPick={pick} focusId={focus.tile} />}
+      {view === 'index' && <BodyPartIndex groups={groups} count={(g) => g.open.filter((e) => fitsKit(e, kit)).length} onPick={pick} focusId={focus.tile} onFocused={focused} />}
 
       {view === 'group' && current && <BodyPartGroup group={current} equipment={equipment} ladders={ladders} renderExercise={(ex) => row(ex, kitLine(ex))} />}
 

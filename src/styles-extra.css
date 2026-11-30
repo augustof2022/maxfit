@@ -194,8 +194,11 @@ ul.list, ol.list { list-style: none; margin: 0; padding: 0; }
 .bp-tile .t { font-size: var(--fs-md); font-weight: 700; line-height: 1.25; }
 .bp-tile .n { font-size: var(--fs-sm); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .bp-tile.zero .n { color: var(--text-3); }
-/* A tile focused on the way back stays clear of the picker's sticky search. */
-.picker .bp-tile { scroll-margin-top: 176px; }
+/* A tile focused on the way back stays clear of the picker's sticky search. 176px = the height of the sticky
+   .picker-filters block in the index view (styles.css: padding + search + Equipment seg + count line) at
+   phone width; change it with that block. */
+.picker { --picker-sticky-h: 176px; }
+.picker .bp-tile { scroll-margin-top: var(--picker-sticky-h); }
 .bp-head { display: flex; align-items: center; gap: var(--s3); min-height: 44px; }
 .bp-head h3 { margin: 0; font-size: var(--fs-lg); min-width: 0; }
 .bp-head h3:focus { outline: none; }
