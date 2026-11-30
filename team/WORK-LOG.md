@@ -97,3 +97,4 @@
 - Calendar: frontend-dev, reviewed (pass). Ladder: exercise-scientist plan (78 kept + 46 new, 12 parts) → game-designer build + balance (3 rounds) → exercise-scientist addendum (curl-up 2-day path; casual session branches). Picker grid: ux-designer spec → frontend-dev.
 - Final checks: typecheck; unit 170/170; e2e 94/94; upgrade e2e from real v0.4 data 65/65 (3 seeds); balance steady/casual/home (no day > 3 unlocks); final code review PASS (differential test vs main: 18,000 runs, 0 lost, 0 lower gear); S1 focus bug + 7 nits fixed.
 - Process: two usage-limit stops and two container restarts; WIP checkpoints pushed to protect work.
+- 2026-11-30: version raised to v0.5.0 after PR #8 merged (Renz asked "what version should appear"; the bump was missed in PR #8). Release notes in docs/RELEASE-NOTES.md.

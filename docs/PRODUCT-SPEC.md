@@ -44,7 +44,7 @@ Status key: ✅ built and tested · 🟡 built, needs a device or Renz's action 
 | R5-3 | Exercise picker (row list) | New plan and Edit plan show a list: name, body parts, description, Watch the steps, Last (date), Best, "→ Beat", + Add. + Add → sheet: sets, target, how to beat → back with search + filters kept, row shows "Added". Filters: search, Cardio / body parts, Any / Bodyweight / Equipment. Only unlocked exercises doable at the place | Unit: search, areas, kit, chips. E2E: row contents, every filter, sheet, Added + kept search | ✅ |
 | R5-4 | Design pass, every screen | docs/DESIGN.md (from impeccable + taste-skill sources): tokens, one button family, grouped lists, Lucide icons instead of emoji, no eyebrows, 150–250 ms motion, Cinzel only on the reward card | Screenshots of every screen and state at 412×915 in docs/screens/round5/ | ✅ (skills not installable here: followed from source) |
 
-## Round 6 (Boss R, 2026-11-29: week streak calendar + exercises for every body part)
+## Round 6 — v0.5.0 (Boss R, 2026-11-29: week streak calendar + exercises for every body part)
 
 | # | Item | What we built | Test | Status |
 |---|---|---|---|---|
