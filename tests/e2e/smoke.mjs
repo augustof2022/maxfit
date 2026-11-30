@@ -56,6 +56,8 @@ const tile = (group) => page.getByRole('button', { name: new RegExp(`^${group.re
 async function openSessionGroup(group) {
   const more = page.getByRole('button', { name: /^More exercises by body part/ });
   if (await more.count()) await more.click();
+  const backBtn = page.getByRole('button', { name: 'Back to body parts' });
+  if (await backBtn.count()) await backBtn.click();
   await tile(group).click();
   await page.getByRole('heading', { name: group, level: 3 }).waitFor();
 }
@@ -171,6 +173,7 @@ try {
   await page.getByRole('button', { name: 'Back to work' }).click();
 
   // Cardio: run / walk / rest, stop, enter km
+  await openSessionGroup('Cardio');
   await page.getByRole('button', { name: /Run \/ walk/ }).click();
   await page.getByRole('button', { name: 'Start run / walk' }).click();
   await page.waitForTimeout(1200);
@@ -355,17 +358,17 @@ try {
   check('Group view: Bodyweight and With equipment ladders with "Lv r/of"', (await page.getByRole('heading', { name: /^Bodyweight\s*Level \d+ of \d+$/, level: 4 }).count()) === 1 && (await page.getByRole('heading', { name: /^With equipment/, level: 4 }).count()) === 1, (await page.locator('.picker h4').allInnerTexts()).join(' | '));
   check('Focus moves to the group title on open', (await page.evaluate(() => document.activeElement?.id)) === 'bp-title');
   const teaser = page.getByRole('listitem', { name: /^Next surprise\. Needs / });
-  check('Next surprise teaser: "Needs:", a bar and current/needed, not a button', (await teaser.count()) >= 1 && /Needs: .+\d+\/\d+/.test(await teaser.first().innerText()) && (await teaser.first().locator('.bar').count()) === 1 && (await teaser.first().getByRole('button').count()) === 0);
+  check('Next surprise teaser: "Needs:", a bar and current/needed, not a button', (await teaser.count()) >= 1 && /Needs: [\s\S]+\d+\/\d+/.test(await teaser.first().innerText()) && (await teaser.first().locator('.bar').count()) === 1 && (await teaser.first().getByRole('button').count()) === 0);
   check('Safety line once at the end of the group view', (await page.locator('.picker').getByText('Pain? Stop and talk to a doctor.', { exact: true }).count()) === 1 && (await page.locator('.picker').getByText('Pain? Stop and talk to a doctor.', { exact: true }).isVisible()));
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${OUT}/picker-abs.png`, fullPage: true });
   // Every group: no locked exercise name anywhere in the group view (text or accessible names).
-  const leaks = [];
+  const leaks = [...(await leakedNames(page.locator('.picker')))];
+  await page.getByRole('button', { name: 'Back to body parts' }).click();
   for (const g of ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Forearms & grip', 'Abs & core', 'Legs', 'Glutes', 'Calves', 'Cardio', 'Stretching & mobility']) {
-    if (g !== 'Abs & core') {
-      await tile(g).click();
-      await page.getByRole('heading', { name: g, level: 3 }).waitFor();
-    }
+    if (g === 'Abs & core') continue;
+    await tile(g).click();
+    await page.getByRole('heading', { name: g, level: 3 }).waitFor();
     leaks.push(...(await leakedNames(page.locator('.picker'))));
     await page.getByRole('button', { name: 'Back to body parts' }).click();
   }
