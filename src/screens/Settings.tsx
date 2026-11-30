@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../data/db';
 import { Stepper } from '../components/ui';
+import { weekGoal } from '../core/calendar';
 import { PlaceEditor } from '../components/PlaceEditor';
 import { CATEGORIES, EQUIPMENT, equipmentName, knownEquipment } from '../core/equipment';
 import type { Location } from '../core/types';
@@ -236,6 +237,16 @@ export function SettingsScreen({ game, toast }: { game: Game; toast: (t: string)
               </label>
             </div>
           )}
+        </div>
+      </section>
+
+      <section className="group" aria-label="Week streak">
+        <div className="group-head">
+          <h2>Week streak</h2>
+        </div>
+        <div className="card stack">
+          <Stepper label="A week counts at" unit={weekGoal(s) === 1 ? 'day' : 'days'} value={weekGoal(s)} min={1} max={7} step={1} lessLabel="Fewer days" moreLabel="More days" onChange={(v) => updateSettings({ weekGoalDays: weekGoal({ weekGoalDays: v }) })} />
+          <p className="note">Weeks run Sunday to Saturday. A week with this many workout days adds 1 to your week streak. A workout day is any day you start a session and finish it.</p>
         </div>
       </section>
 

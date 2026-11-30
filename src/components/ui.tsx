@@ -61,17 +61,20 @@ export function CountUp({ value, decimals = 0, ms = 700 }: { value: number; deci
   return <>{(Math.round(shown * f) / f).toFixed(decimals)}</>;
 }
 
-export function Stepper({ value, onChange, step = 1, min = 0, label, unit }: { value: number; onChange: (v: number) => void; step?: number; min?: number; label: string; unit?: string }) {
+export function Stepper({ value, onChange, step = 1, min = 0, max = Infinity, label, unit, lessLabel, moreLabel }: { value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number; label: string; unit?: string; lessLabel?: string; moreLabel?: string }) {
   // Keep the typed text so "12." can become "12.5" (a number-only state would drop the dot).
   const [text, setText] = useState(String(value));
   useEffect(() => {
     if (Number(text.replace(',', '.')) !== value) setText(String(value));
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  // At a limit the button stays focusable (aria-disabled + no-op), so keyboard focus does not drop (review N3).
+  const atMin = value <= min;
+  const atMax = value >= max;
   return (
     <label className="field">
       {label}
       <div className="stepper">
-        <button type="button" aria-label={`Less ${label}`} onClick={() => onChange(Math.max(min, round(value - step)))}>
+        <button type="button" aria-label={lessLabel ?? `Less ${label}`} aria-disabled={atMin || undefined} onClick={() => !atMin && onChange(Math.max(min, round(value - step)))}>
           <Minus size={20} aria-hidden />
         </button>
         <input
@@ -81,12 +84,14 @@ export function Stepper({ value, onChange, step = 1, min = 0, label, unit }: { v
           onChange={(e) => {
             const t = e.target.value.replace(/[^0-9.,]/g, '');
             setText(t);
+            // An empty box means "still typing", not 0 (review N1): save nothing until there is a number.
             const n = Number(t.replace(',', '.'));
-            if (Number.isFinite(n)) onChange(n);
+            if (t.trim() !== '' && Number.isFinite(n)) onChange(n);
           }}
+          onBlur={() => setText(String(value))}
           aria-label={label}
         />
-        <button type="button" aria-label={`More ${label}`} onClick={() => onChange(round(value + step))}>
+        <button type="button" aria-label={moreLabel ?? `More ${label}`} aria-disabled={atMax || undefined} onClick={() => !atMax && onChange(Math.min(max, round(value + step)))}>
           <Plus size={20} aria-hidden />
         </button>
         {unit && <span className="muted">{unit}</span>}

@@ -29,3 +29,8 @@ Keep under 200 lines. Remove lines that are no longer true.
 - 2026-11-18: In LWW sync, never bump updatedAt for view/use stamps; keep them per device or derive them (code review found plan views overwrote edits).
 - 2026-11-18: Renz's standing rule: all design/UI work uses the skills taste-skill and impeccable (load with the Skill tool first). If not installed, report the gap and follow their sources + docs/DESIGN.md.
 - 2026-11-18: A new full-screen layer (plan editor) hid every confirm sheet; e2e needs an elementFromPoint 'on top and tappable' check for overlays. Proved the check by reverting the fix once.
+- 2026-11-29: ALWAYS `git fetch origin main` and compare the base before planning. I built a whole feature on a v0.1 base while main was v0.4 (26 commits, 23 conflicting files); code-reviewer caught it. Check `git log HEAD..origin/main` at the start of every task.
+- 2026-11-29: Never run git stash while workers edit the tree. Verify partial commits in a git worktree instead.
+- 2026-11-30: Give parallel code-writing agents their own git worktree (isolation: worktree); a shared tree gave the reviewer a false e2e fail.
+- 2026-11-30: Prove "nothing re-locks" with a differential test against main's real code, plus an upgrade e2e that builds data with the OLD app. Both caught nothing this time, but they are the only real proof.
+- 2026-11-30: Push a WIP checkpoint (CI gates green) when sessions restart; uncommitted work was lost once.

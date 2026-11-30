@@ -1,9 +1,9 @@
 // The game engine. Pure functions only (no database, no clock unless passed in),
 // so every rule can be unit-tested. See docs/GAME-DESIGN.md for the "why".
 
-import { EXERCISE_BY_ID, EXERCISES, SECRET_IDS } from './exercises';
+import { BODY_PARTS, EXERCISE_BY_ID, EXERCISES, SECRET_IDS } from './exercises';
 import { ANY, beatFor, beats, defaultBeat, fmtLevel, fmtValues, hasValue, levelOf, lowerWins, mainMeasure, MEASURES, measuresFor, measureValue } from './measures';
-import type { Beat, Challenge, EquipmentId, Exercise, Focus, Goal, Measure, Session, UnlockRule, WorkSet } from './types';
+import type { Beat, BodyPart, Challenge, EquipmentId, Exercise, Focus, Goal, Measure, Session, UnlockRule, WorkSet } from './types';
 
 // ---------- dates ----------
 
@@ -73,6 +73,8 @@ export interface ExRecord {
   best: number;
   /** Best value of each measure on its own. */
   bests: Partial<Record<Measure, number>>;
+  /** The same, over loaded sets only (weight > 0 kg). Read by `loaded` record rules. */
+  loadedBests: Partial<Record<Measure, number>>;
   /**
    * The benchmark ("the record"). Mode any: the first set, then each set that beat it (rule A).
    * Mode same: the best set at the level (weight / distance) of the latest set.
@@ -121,7 +123,7 @@ function walk(sets: WorkSet[], measuresOf: MeasuresOf, beatOf: BeatOf) {
     if (!ex) continue;
     const ms = measuresOf(ex);
     const bt = beatOf(ex);
-    const r: ExRecord = records.get(s.exerciseId) ?? { exerciseId: s.exerciseId, best: 0, bests: {}, bestSet: null, last: null, count: 0, bestPace: null, beat: bt, levels: new Map(), maxLevel: 0 };
+    const r: ExRecord = records.get(s.exerciseId) ?? { exerciseId: s.exerciseId, best: 0, bests: {}, loadedBests: {}, bestSet: null, last: null, count: 0, bestPace: null, beat: bt, levels: new Map(), maxLevel: 0 };
     let isPR = false;
     if (bt.kind === 'same') {
       let lvl = levelOf(bt, s)!;
@@ -147,11 +149,14 @@ function walk(sets: WorkSet[], measuresOf: MeasuresOf, beatOf: BeatOf) {
     flags.set(s.id, isPR);
     r.count++;
     r.last = s;
+    const loaded = (s.weightKg ?? 0) > 0;
     for (const m of MEASURES) {
       const v = measureValue(s, m.id);
       if (v <= 0) continue;
-      const cur = r.bests[m.id];
-      if (cur === undefined || (lowerWins(m.id) ? v < cur : v > cur)) r.bests[m.id] = v;
+      for (const b of loaded ? [r.bests, r.loadedBests] : [r.bests]) {
+        const cur = b[m.id];
+        if (cur === undefined || (lowerWins(m.id) ? v < cur : v > cur)) b[m.id] = v;
+      }
     }
     r.best = r.bests[mainMeasure(ex)] ?? 0;
     const p = pace(s);
@@ -403,7 +408,10 @@ export function avatarStage(level: number): number {
   return i;
 }
 
-/** Gear the avatar wears, earned by the number of unlocked exercises. Day 1 has 4 starters (2026-11-18: +2 to every step). */
+/**
+ * Gear the avatar wears, earned by the number of unlocked exercises that count (see gearCount).
+ * Thresholds unchanged since 2026-11-18; new tiers may only be added above 27, never raised (2026-11-30).
+ */
 export const GEAR = [
   { unlocks: 6, id: 'headband', name: 'Headband' },
   { unlocks: 8, id: 'wristbands', name: 'Wristbands' },
@@ -415,6 +423,23 @@ export const GEAR = [
 
 export function gearFor(unlockCount: number): string[] {
   return GEAR.filter((g) => unlockCount >= g.unlocks).map((g) => g.id);
+}
+
+/**
+ * How many of these (visible) unlocked moves count toward gear (PM, 2026-11-30). Every non-starter counts.
+ * A starter counts only when its `gearRule` is met: main's 5 day-1 starters always; the 15 moves made starters
+ * on 2026-11-30 once their old unlock rule is met; the new starters never (they are free on day 1).
+ * So the count is never lower than main v0.4 gave for the same data (tested in rules.test.ts).
+ */
+export function gearCount(unlocked: string[], st: GameStats): number {
+  let n = 0;
+  for (const id of new Set(unlocked)) {
+    const ex = EXERCISE_BY_ID[id];
+    if (!ex) continue;
+    if (ex.unlock.type !== 'start') n++;
+    else if (ex.gearRule && ruleMet(ex.gearRule, st)) n++;
+  }
+  return n;
 }
 
 // ---------- unlocks ----------
@@ -468,7 +493,8 @@ export function ruleProgress(rule: UnlockRule, st: GameStats): { current: number
     case 'record': {
       const ex = EXERCISE_BY_ID[rule.exerciseId];
       const m = rule.measure ?? (ex ? mainMeasure(ex) : 'reps');
-      const best = st.records.get(rule.exerciseId)?.bests[m];
+      const rec = st.records.get(rule.exerciseId);
+      const best = (rule.loaded ? rec?.loadedBests : rec?.bests)?.[m];
       // Faster time: met when the best time is at or under the value (progress = value / best).
       if (lowerWins(m)) return best ? { current: Math.min(rule.value, (rule.value * rule.value) / best), needed: rule.value } : { current: 0, needed: rule.value };
       return { current: best ?? 0, needed: rule.value };
@@ -483,9 +509,9 @@ export function ruleProgress(rule: UnlockRule, st: GameStats): { current: number
       return worst;
     }
     case 'any': {
-      // progress = the closest part
-      let bestP = { current: 0, needed: 1 };
-      for (const r of rule.rules) {
+      // progress = the closest part; with no progress yet, the first part (never a made-up "0/1").
+      let bestP = rule.rules.length ? ruleProgress(rule.rules[0], st) : { current: 0, needed: 1 };
+      for (const r of rule.rules.slice(1)) {
         const p = ruleProgress(r, st);
         if (p.current / p.needed > bestP.current / bestP.needed) bestP = p;
       }
@@ -523,12 +549,16 @@ export function describeRule(rule: UnlockRule, known: (id: string) => boolean = 
       const ex = EXERCISE_BY_ID[rule.exerciseId];
       const m = rule.measure ?? (ex ? mainMeasure(ex) : 'reps');
       const name = known(rule.exerciseId) ? (ex?.name ?? rule.exerciseId) : 'a hidden exercise';
-      return `${name}: ${fmtValues([m], { reps: rule.value, seconds: rule.value, distanceKm: rule.value, weightKg: rule.value })} in one set`;
+      return `${name}: ${fmtValues([m], { reps: rule.value, seconds: rule.value, distanceKm: rule.value, weightKg: rule.value })}${rule.loaded ? ' with weight' : ''} in one set`;
     }
     case 'all':
-      return rule.rules.map((r) => describeRule(r, known)).join(' + ');
-    case 'any':
-      return rule.rules.map((r) => describeRule(r, known)).join(' OR ');
+    case 'any': {
+      // Brackets around a nested group, so "(A OR B) + C" never reads as "A OR (B + C)".
+      // None when either side has one part: "all[any[A, B]]" reads "A OR B".
+      const other = rule.type === 'all' ? 'any' : 'all';
+      const part = (r: UnlockRule) => (r.type === other && rule.rules.length > 1 && r.rules.length > 1 ? `(${describeRule(r, known)})` : describeRule(r, known));
+      return rule.rules.map(part).join(rule.type === 'all' ? ' + ' : ' OR ');
+    }
   }
 }
 
@@ -585,6 +615,113 @@ export function fitsEquipment(ex: Exercise, equipment: EquipmentId[]): boolean {
 export function availableExercises(unlocked: string[], equipment: EquipmentId[]): Exercise[] {
   const have = new Set(unlocked);
   return EXERCISES.filter((e) => have.has(e.id) && fitsEquipment(e, equipment));
+}
+
+// ---------- body-part groups (2026-11-30) ----------
+
+/** Each group has two ladders: moves with no equipment, and moves that need some. */
+export type Ladder = 'bodyweight' | 'equipment';
+export const ladderOf = (ex: Exercise): Ladder => (ex.equipment.length ? 'equipment' : 'bodyweight');
+
+/**
+ * Level in one ladder = how many of its moves are unlocked, out of how many it has. Secrets are left out
+ * (they stay a surprise). With `equipment`, only moves that fit it count, on both sides.
+ */
+export function ladderLevel(group: BodyPart, ladder: Ladder, unlocked: string[], equipment?: EquipmentId[]): { level: number; of: number } {
+  const have = new Set(unlocked);
+  const moves = EXERCISES.filter((e) => e.group === group && ladderOf(e) === ladder && e.unlock.type !== 'secret' && (!equipment || fitsEquipment(e, equipment)));
+  return { level: moves.filter((e) => have.has(e.id)).length, of: moves.length };
+}
+
+/** Moves that can be opened at a place with this equipment, using only moves that fit it (never a secret). */
+function reachableWith(equipment: EquipmentId[]): Set<string> {
+  const doable = EXERCISES.filter((e) => e.unlock.type !== 'secret' && fitsEquipment(e, equipment));
+  const have = new Set<string>();
+  const ok = (r: UnlockRule): boolean =>
+    r.type === 'record' ? have.has(r.exerciseId) : r.type === 'all' ? r.rules.every(ok) : r.type === 'any' ? r.rules.some(ok) : r.type !== 'secret';
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const e of doable) if (!have.has(e.id) && ok(e.unlock)) (have.add(e.id), (grew = true));
+  }
+  return have;
+}
+
+/**
+ * The rule with only the branches that can be met at this place: a record part stays when it is already met,
+ * or when its move fits the equipment and can itself be opened there. null = this place has no way to meet it.
+ */
+function ruleAtPlace(rule: UnlockRule, st: GameStats, reach: Set<string>): UnlockRule | null {
+  switch (rule.type) {
+    case 'secret':
+      return null;
+    case 'record':
+      return ruleMet(rule, st) || reach.has(rule.exerciseId) ? rule : null;
+    case 'all': {
+      const parts = rule.rules.map((r) => ruleAtPlace(r, st, reach));
+      return parts.every((p) => p) ? { type: 'all', rules: parts as UnlockRule[] } : null;
+    }
+    case 'any': {
+      const parts = rule.rules.map((r) => ruleAtPlace(r, st, reach)).filter((p): p is UnlockRule => !!p);
+      return parts.length === 0 ? null : parts.length === 1 ? parts[0] : { type: 'any', rules: parts };
+    }
+    default:
+      return rule;
+  }
+}
+
+export interface NextInGroup {
+  /** The locked move. Locked moves are nameless surprises (Renz, 2026-11-18): never show its name, demo or cue. */
+  exercise: Exercise;
+  /** Which ladder's section the teaser belongs in (so the UI need not read `exercise`). */
+  ladder: Ladder;
+  current: number;
+  needed: number;
+  /** 0..1 */
+  ratio: number;
+  /** "Push-up: 15 reps in one set + Finish 6 sessions". Names only moves the user has; others are "a hidden exercise". */
+  text: string;
+}
+
+export interface BodyPartView {
+  id: BodyPart;
+  name: string;
+  /** Unlocked moves that fit this place: bodyweight ladder first, each by rank. */
+  open: Exercise[];
+  levels: Record<Ladder, { level: number; of: number }>;
+  /** The locked move closest to opening that this place can open (it and its prerequisites fit). */
+  next: NextInGroup | null;
+}
+
+/**
+ * Train / Progress grouped by body part (12 groups, BODY_PARTS order). `unlocked` = the visible unlocks,
+ * `equipment` = what this place has. Groups with nothing open and nothing reachable are still returned
+ * (open: [], next: null), so the screen decides what to show.
+ */
+export function groupByBodyPart(unlocked: string[], st: GameStats, equipment: EquipmentId[]): BodyPartView[] {
+  const have = new Set(unlocked);
+  const reach = reachableWith(equipment);
+  const order = (a: Exercise, b: Exercise) => (ladderOf(a) === ladderOf(b) ? a.rank - b.rank : ladderOf(a) === 'bodyweight' ? -1 : 1);
+  return BODY_PARTS.map(({ id, name }) => {
+    const mine = EXERCISES.filter((e) => e.group === id);
+    const open = mine.filter((e) => have.has(e.id) && fitsEquipment(e, equipment)).sort(order);
+    let next: NextInGroup | null = null;
+    for (const e of [...mine].sort(order)) {
+      if (have.has(e.id) || e.unlock.type === 'secret' || !fitsEquipment(e, equipment)) continue;
+      const rule = ruleAtPlace(e.unlock, st, reach);
+      if (!rule) continue;
+      const p = ruleProgress(rule, st);
+      const ratio = Math.min(1, p.current / p.needed);
+      // Closest first; on a tie the easier step (bodyweight first, lower rank) wins, as `order` already sorted.
+      if (!next || ratio > next.ratio) next = { exercise: e, ladder: ladderOf(e), ...p, ratio, text: describeRule(rule, (x) => have.has(x)) };
+    }
+    return {
+      id,
+      name,
+      open,
+      levels: { bodyweight: ladderLevel(id, 'bodyweight', unlocked, equipment), equipment: ladderLevel(id, 'equipment', unlocked, equipment) },
+      next,
+    };
+  });
 }
 
 // ---------- habit builder ----------

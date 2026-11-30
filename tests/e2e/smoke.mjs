@@ -11,7 +11,15 @@ const BASE = `http://localhost:${PORT}/`;
 const OUT = 'test-results';
 mkdirSync(OUT, { recursive: true });
 
-const server = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { stdio: 'pipe', env: { ...process.env, TZ: 'Asia/Manila' } });
+// detached = its own process group, so the finally block stops exactly this vite (npx + its child) and nothing else.
+const server = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { stdio: 'pipe', detached: true, env: { ...process.env, TZ: 'Asia/Manila' } });
+const stopServer = () => {
+  try {
+    process.kill(-server.pid, 'SIGTERM');
+  } catch {
+    /* already gone */
+  }
+};
 await new Promise((res, rej) => {
   server.stdout.on('data', (d) => String(d).includes('Local') && res());
   server.on('exit', () => rej(new Error('vite exited')));
@@ -36,11 +44,35 @@ const shot = async (n) => {
   await page.screenshot({ path: `${OUT}/${n}.png`, fullPage: true });
 };
 
-// No workout without a plan (round 5): start a plan by name, then show every exercise here.
-async function startPlan(name = 'Starter plan', showAll = true) {
+// No workout without a plan (round 5): start a plan by name, then open one body-part group of the rest
+// (spec 2026-11-30 §5: "More exercises by body part" -> tile).
+async function startPlan(name = 'Starter plan', group = 'Chest') {
   await page.getByRole('button', { name: `Start ${name}`, exact: true }).click();
   await page.getByText('Working').waitFor();
-  if (showAll) await page.getByRole('button', { name: /Show all exercises here/ }).click();
+  if (group) await openSessionGroup(group);
+}
+// A body-part tile's name is "Abs & core, 2 exercises open" (or "…, Nothing here yet").
+const tile = (group) => page.getByRole('button', { name: new RegExp(`^${group.replace(/[&]/g, '\\$&')}\\s*, `) });
+async function openSessionGroup(group) {
+  const more = page.getByRole('button', { name: /^More exercises by body part/ });
+  if (await more.count()) await more.click();
+  const backBtn = page.getByRole('button', { name: 'Back to body parts' });
+  if (await backBtn.count()) await backBtn.click();
+  await tile(group).click();
+  await page.getByRole('heading', { name: group, level: 3 }).waitFor();
+}
+// Surprise rule (Renz, 2026-11-18): a group view shows only the rows of moves you have. Every other name of
+// that group (locked moves) must be absent from its text and its accessible names.
+async function leakedNames(root) {
+  return root.evaluate(async (el) => {
+    const { EXERCISES, BODY_PARTS } = await import('/src/core/exercises.ts');
+    const title = document.getElementById('bp-title')?.textContent ?? '';
+    const g = BODY_PARTS.find((b) => b.name === title)?.id;
+    const shown = [...el.querySelectorAll('.pick-row, .ex-card')].map((r) => r.getAttribute('aria-label') ?? r.querySelector('.ex b')?.firstChild?.textContent?.trim() ?? '');
+    let text = [el.innerText, ...[...el.querySelectorAll('[aria-label]')].map((x) => x.getAttribute('aria-label'))].join(' \n ');
+    for (const n of shown.sort((x, y) => y.length - x.length)) text = text.split(n).join(' ');
+    return EXERCISES.filter((e) => e.group === g && !shown.includes(e.name) && text.includes(e.name)).map((e) => e.name);
+  });
 }
 
 // Grand reward cards (unlocks, gear, level-ups) come one at a time: tap Continue until none is left.
@@ -63,9 +95,26 @@ try {
   await page.getByRole('heading', { name: 'MaxFit' }).waitFor();
   await page.getByRole('heading', { name: 'Level 1', exact: true }).waitFor();
   check('Home loads with level 1 avatar', true);
-  check('Starter: 5 home-friendly exercises unlocked', await page.getByText(/^5 exercises unlocked/).isVisible());
+  // Body-part ladder (2026-11-30): 49 starters; the seeded Gym has every item, so all 49 show.
+  check('Starter: 49 exercises unlocked on day 1 (body-part ladder)', await page.getByText(/^49 exercises unlocked/).isVisible());
   check('Goal prompt shows on first open', await page.getByRole('heading', { name: 'What is your goal?' }).isVisible());
   await shot('01-home');
+
+  // Week streak card (spec 2026-11-29 §1): empty state, fold check, month toggle, no future months.
+  const ws = page.getByTestId('week-streak');
+  check('Week streak card shows on Home', await ws.isVisible());
+  check('Empty week copy', (await page.getByTestId('week-status').textContent()) === 'Train 3 days this week to start your week streak.');
+  const tabTop = (await page.locator('.tabbar').boundingBox())?.y ?? 844;
+  const startBox = await page.getByRole('button', { name: 'Start session' }).boundingBox();
+  check('Start session is above the fold at 390x844', !!startBox && startBox.y >= 0 && startBox.y + startBox.height <= tabTop, startBox ? `bottom y=${Math.round(startBox.y + startBox.height)}, tab bar y=${Math.round(tabTop)}` : 'no box');
+  const wsBox = await ws.boundingBox();
+  check('Week card sits under Start session', !!wsBox && !!startBox && wsBox.y > startBox.y + startBox.height, wsBox ? `card top y=${Math.round(wsBox.y)}` : '');
+  await page.getByRole('button', { name: 'Show month' }).click();
+  check('Month view toggles on', (await page.locator('table.cal').count()) === 1 && (await page.getByRole('button', { name: 'Show this week' }).getAttribute('aria-expanded')) === 'true');
+  check('No future months (next arrow aria-disabled)', (await page.getByRole('button', { name: /^Next month/ }).getAttribute('aria-disabled')) === 'true');
+  check('No sessions: previous arrow aria-disabled on this month', (await page.getByRole('button', { name: /^Previous month/ }).getAttribute('aria-disabled')) === 'true');
+  await page.getByRole('button', { name: 'Show this week' }).click();
+  check('Month view toggles off', (await page.locator('table.cal').count()) === 0 && (await page.locator('ol.strip').count()) === 1);
 
   // Home's Start opens the plans of this place: there is no plan-less session anywhere (Chief of Staff review).
   await page.getByRole('button', { name: 'Start session' }).click();
@@ -124,6 +173,7 @@ try {
   await page.getByRole('button', { name: 'Back to work' }).click();
 
   // Cardio: run / walk / rest, stop, enter km
+  await openSessionGroup('Cardio');
   await page.getByRole('button', { name: /Run \/ walk/ }).click();
   await page.getByRole('button', { name: 'Start run / walk' }).click();
   await page.waitForTimeout(1200);
@@ -149,6 +199,63 @@ try {
   await shot('07-summary');
   await page.getByRole('button', { name: 'Done' }).click();
 
+  // Week streak after the first finished session: today's disc is filled, "1/N this week".
+  // N = 3, except in the very first week, which needs only the days left (Fri: 2, Sat: 1).
+  await page.locator('.tabbar').getByRole('button', { name: 'Home' }).click();
+  await page.getByTestId('week-streak').waitFor();
+  const todayKey = await page.evaluate(async () => (await import('/src/core/rules.ts')).dayKey(Date.now()));
+  const firstNeed = Math.min(3, 7 - new Date(`${todayKey}T00:00:00Z`).getUTCDay());
+  check("Today's disc is marked after a session", (await page.locator(`ol.strip [data-day="${todayKey}"]`).getAttribute('class'))?.split(' ').includes('on') ?? false);
+  const status1 = (await page.getByTestId('week-status').textContent()) ?? '';
+  check(`"1/${firstNeed} this week" shows`, firstNeed === 1 ? status1.includes('Week counted') : status1.startsWith(`1/${firstNeed} this week`), status1);
+  const startBox2 = await page.getByRole('button', { name: /^(Start|Continue) session$/ }).boundingBox();
+  check('Start session still above the fold after a session', !!startBox2 && startBox2.y + startBox2.height <= tabTop, startBox2 ? `bottom y=${Math.round(startBox2.y + startBox2.height)}` : 'no box');
+  await page.waitForTimeout(2500); // let toasts fade
+  await page.getByTestId('week-streak').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${OUT}/home-week-compact.png` });
+  await page.getByRole('button', { name: 'Show month' }).click();
+  check('Month grid marks today', (await page.locator(`table.cal [data-day="${todayKey}"]`).getAttribute('class'))?.split(' ').includes('on') ?? false);
+  check('Current week row shows its count', (await page.locator('table.cal tr.now [data-testid="week-cell"]').textContent())?.includes(`1/${firstNeed}`) ?? false);
+  await page.getByTestId('week-streak').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${OUT}/home-week-month.png` });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.reload();
+  await page.getByTestId('week-streak').waitFor();
+  check('Month view is remembered after reload', (await page.locator('table.cal').count()) === 1);
+  await page.getByRole('button', { name: 'Show this week' }).click();
+
+  // Settings: "A week counts at" stays in 1–7; an empty box saves nothing (review N1); limits keep focus (N3).
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const weekBox = page.getByRole('textbox', { name: 'A week counts at', exact: true });
+  const savedGoal = () => page.evaluate(async () => (await (await import('/src/data/db.ts')).db.profile.get('me'))?.settings.weekGoalDays ?? null);
+  check('Week setting defaults to 3', (await weekBox.inputValue()) === '3');
+  const fewer = page.getByRole('button', { name: 'Fewer days' });
+  await fewer.click();
+  await fewer.click();
+  await page.waitForTimeout(200);
+  await fewer.focus();
+  await fewer.press('Enter'); // at the limit: a no-op, focus stays
+  await page.waitForTimeout(200);
+  check('Week setting stops at 1, button stays focusable', (await weekBox.inputValue()) === '1' && (await fewer.getAttribute('aria-disabled')) === 'true' && (await fewer.evaluate((el) => el === document.activeElement)));
+  await weekBox.fill('9');
+  await page.waitForTimeout(300);
+  check('Typed 9 is clamped to 7', (await weekBox.inputValue()) === '7' && (await page.getByRole('button', { name: 'More days' }).getAttribute('aria-disabled')) === 'true');
+  await weekBox.fill('');
+  await page.waitForTimeout(300);
+  check('Clearing the box saves nothing (stays 7)', (await savedGoal()) === 7, `saved=${await savedGoal()}`);
+  await weekBox.fill('2');
+  await page.waitForTimeout(300);
+  await page.locator('.tabbar').getByRole('button', { name: 'Home' }).click();
+  const status2 = (await page.getByTestId('week-status').textContent()) ?? '';
+  const need2 = Math.min(2, firstNeed);
+  check('Setting 2 updates the Home copy', need2 === 1 ? status2.includes('Week counted') : status2.startsWith('1/2 this week'), status2);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'More days' }).click();
+  await page.waitForTimeout(200);
+  check('Week setting back to 3', (await weekBox.inputValue()) === '3');
+
   // Weight + BMI
   await page.getByRole('button', { name: 'Body' }).click();
   await page.getByRole('textbox', { name: 'Height', exact: true }).fill('170');
@@ -159,7 +266,7 @@ try {
   check('BMI 70 kg / 170 cm = 24.2 Normal', await page.getByText('Normal').first().isVisible());
   await shot('08-body');
 
-  // Simulate yesterday's session to test the 2-day streak unlock (Boss R's example).
+  // Simulate yesterday's session to test the 2-day streak unlock (Boss R's example; now the curl-up).
   await page.evaluate(async () => {
     const { db } = await import('/src/data/db.ts');
     const t = Date.now() - 86400000;
@@ -178,7 +285,8 @@ try {
   await page.getByRole('button', { name: 'Finish session' }).click();
   await page.getByRole('button', { name: 'Finish', exact: true }).click();
   await page.getByRole('heading', { name: /Session complete/ }).waitFor();
-  check('2-day streak unlocks Bodyweight squat (grand card)', await page.getByText('Bodyweight squat').first().isVisible());
+  // Squat is a starter since 2026-11-30; a 2-day streak now opens the curl-up (Boss R's example).
+  check('2-day streak unlocks Curl-up (grand card)', await page.getByText('Curl-up').first().isVisible());
   await dismissRewards();
   await page.getByRole('button', { name: 'Open mystery chest' }).click();
   await dismissRewards();
@@ -201,7 +309,8 @@ try {
   const pickerHas = async (place, exercise) => {
     await page.getByRole('radio', { name: place, exact: true }).first().click();
     await page.getByRole('button', { name: 'New plan', exact: true }).first().click();
-    await page.getByRole('list', { name: 'Exercises to add' }).waitFor();
+    await page.getByRole('list', { name: 'Body parts' }).waitFor();
+    await page.getByRole('searchbox', { name: 'Search exercises' }).fill(exercise);
     const has = (await page.getByRole('button', { name: `Add ${exercise}`, exact: true }).count()) > 0;
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     return has;
@@ -235,38 +344,91 @@ try {
   // ---- Exercise plans per place (Boss R, 2026-11-18) ----
   await page.getByRole('radio', { name: 'Gym', exact: true }).first().click();
   await page.getByRole('button', { name: 'New plan', exact: true }).first().click();
-  // The first exercise row and its + Add are on the first screen, above the Save bar, without scrolling.
-  const firstAdd = await page.getByRole('button', { name: /^Add / }).first().boundingBox();
+  // Body-part index (spec 2026-11-30 §4.1): all 12 tiles; "Abs & core" fully visible above the Save bar without scrolling.
   const footTop = (await page.locator('.page-foot').boundingBox()).y;
-  check('New plan: the first exercise row with + Add is visible without scrolling', !!firstAdd && firstAdd.y > 0 && firstAdd.y + firstAdd.height <= footTop, `add bottom=${firstAdd && Math.round(firstAdd.y + firstAdd.height)} foot=${Math.round(footTop)}`);
-  // + New plan = the row list: name, body parts, description, Watch the steps, my last, beat target, + Add.
+  check('Picker index: 12 body-part tiles', (await page.getByRole('list', { name: 'Body parts' }).getByRole('button').count()) === 12);
+  const absBox = await tile('Abs & core').boundingBox();
+  check('New plan: "Abs & core" tile visible without scrolling (2 taps from Train)', !!absBox && absBox.y > 0 && absBox.y + absBox.height <= footTop, `tile bottom=${absBox && Math.round(absBox.y + absBox.height)} foot=${Math.round(footTop)}`);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${OUT}/picker-grid.png` });
+  await tile('Abs & core').click();
+  await page.getByRole('heading', { name: 'Abs & core', level: 3 }).waitFor();
+  const absRows = await page.locator('.picker .pick-row').evaluateAll((rs) => rs.map((r) => r.getAttribute('aria-label')));
+  check('Abs & core: Standing knee raise then Dead bug (rank order), each with + Add', absRows.indexOf('Standing knee raise') === 0 && absRows.indexOf('Dead bug') === 1 && (await page.getByRole('button', { name: 'Add Dead bug' }).count()) === 1 && (await page.getByRole('button', { name: 'Add Standing knee raise' }).count()) === 1, absRows.join(','));
+  check('Group view: Bodyweight and With equipment ladders with "Lv r/of"', (await page.getByRole('heading', { name: /^Bodyweight\s*Level \d+ of \d+$/, level: 4 }).count()) === 1 && (await page.getByRole('heading', { name: /^With equipment/, level: 4 }).count()) === 1, (await page.locator('.picker h4').allInnerTexts()).join(' | '));
+  check('Focus moves to the group title on open', (await page.evaluate(() => document.activeElement?.id)) === 'bp-title');
+  // Review S1: typing then clearing the search in a group view must keep focus in the search box (the title's
+  // focus is a one-time event), so the next key lands and the phone keyboard stays open.
+  const sbox = page.getByRole('searchbox', { name: 'Search exercises' });
+  await sbox.click();
+  await page.keyboard.type('d');
+  await page.keyboard.press('Backspace');
+  await page.getByRole('heading', { name: 'Abs & core', level: 3 }).waitFor();
+  const focusKept = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+  await page.keyboard.type('x');
+  const nextKey = await sbox.inputValue();
+  check('Search typed then cleared in a group: focus stays in the search box and the next key lands', focusKept === 'Search exercises' && nextKey === 'x', `focus=${focusKept} value=${nextKey}`);
+  await sbox.fill('');
+  await page.getByRole('heading', { name: 'Abs & core', level: 3 }).waitFor();
+  const teaser = page.locator('li.locked').filter({ hasText: /Next surprise\. Needs / });
+  check('Next surprise teaser: "Needs:", a bar and current/needed, not a button', (await teaser.count()) >= 1 && /Needs: [\s\S]+\d+\/\d+/.test(await teaser.first().innerText()) && (await teaser.first().locator('.bar').count()) === 1 && (await teaser.first().getByRole('button').count()) === 0);
+  check('Safety line once at the end of the group view', (await page.locator('.picker').getByText('Pain? Stop and talk to a doctor.', { exact: true }).count()) === 1 && (await page.locator('.picker').getByText('Pain? Stop and talk to a doctor.', { exact: true }).isVisible()));
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${OUT}/picker-abs.png`, fullPage: true });
+  // Every group: no locked exercise name anywhere in the group view (text or accessible names).
+  const leaks = [...(await leakedNames(page.locator('.picker')))];
+  await page.getByRole('button', { name: 'Back to body parts' }).click();
+  for (const g of ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Forearms & grip', 'Abs & core', 'Legs', 'Glutes', 'Calves', 'Cardio', 'Stretching & mobility']) {
+    if (g === 'Abs & core') continue;
+    await tile(g).click();
+    await page.getByRole('heading', { name: g, level: 3 }).waitFor();
+    leaks.push(...(await leakedNames(page.locator('.picker'))));
+    await page.getByRole('button', { name: 'Back to body parts' }).click();
+  }
+  check('Surprise rule: no locked exercise name in any group view (12 groups)', leaks.length === 0, leaks.join(', '));
+  check('Back returns focus to the tile you came from', (await page.evaluate(() => document.activeElement?.textContent ?? '')).startsWith('Stretching & mobility'));
+  // + New plan = the row list: name, kit, description, Watch the steps, my last, beat target, + Add.
+  await tile('Chest').click();
   const pushRow = page.getByRole('listitem', { name: 'Push-up', exact: true });
-  check('Picker row: name, body parts, description, Watch the steps, Last, Beat, + Add', /Chest, Arms, Shoulders/.test(await pushRow.textContent()) && /Body straight/.test(await pushRow.textContent()) && (await pushRow.getByRole('button', { name: 'Watch the steps: Push-up' }).count()) === 1 && /Last .*Beat: /.test(await pushRow.textContent()) && (await pushRow.getByRole('button', { name: 'Add Push-up' }).count()) === 1);
+  check('Picker row: name, kit, description, Watch the steps, Last, Beat, + Add', /Bodyweight/.test(await pushRow.textContent()) && /Body straight/.test(await pushRow.textContent()) && (await pushRow.getByRole('button', { name: 'Watch the steps: Push-up' }).count()) === 1 && /Last .*Beat: /.test(await pushRow.textContent()) && (await pushRow.getByRole('button', { name: 'Add Push-up' }).count()) === 1);
   await shot('19-picker');
-  // Filters: cardio, bodyweight vs equipment, search; then add with the config sheet, filters kept.
-  await page.getByRole('radio', { name: 'Cardio', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to body parts' }).click();
+  // Filters: cardio tile, bodyweight vs equipment (tiles + group sections), search across groups.
+  await tile('Cardio').click();
   const cardioOk = (await page.getByRole('button', { name: 'Add Run in place' }).count()) === 1 && (await page.getByRole('button', { name: 'Add Push-up' }).count()) === 0;
-  await page.getByRole('radio', { name: 'All', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to body parts' }).click();
   await page.getByRole('radio', { name: 'Bodyweight', exact: true }).click();
-  const bwOk = (await page.getByRole('button', { name: 'Add Dumbbell curl' }).count()) === 0 && (await page.getByRole('button', { name: 'Add Push-up' }).count()) === 1;
+  await tile('Biceps').click();
+  const bwOk = (await page.getByRole('button', { name: 'Add Dumbbell curl' }).count()) === 0 && (await page.getByRole('heading', { name: /^With equipment/, level: 4 }).count()) === 0;
+  await page.getByRole('button', { name: 'Back to body parts' }).click();
   await page.getByRole('radio', { name: 'Equipment', exact: true }).click();
-  const eqOk = (await page.getByRole('button', { name: 'Add Dumbbell curl' }).count()) === 1 && (await page.getByRole('button', { name: 'Add Push-up' }).count()) === 0;
+  await tile('Biceps').click();
+  const eqOk = (await page.getByRole('button', { name: 'Add Dumbbell curl' }).count()) === 1 && (await page.getByRole('heading', { name: /^Bodyweight/, level: 4 }).count()) === 0;
+  await page.getByRole('button', { name: 'Back to body parts' }).click();
   await page.getByRole('radio', { name: 'Any', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search exercises' }).fill('abs');
+  const absParts = await page.locator('.picker .pick-row .parts').allInnerTexts();
+  const absSearchOk = absParts.length > 0 && absParts.every((t) => t.startsWith('Abs & core · '));
+  await page.getByRole('searchbox', { name: 'Search exercises' }).fill('core');
+  const coreOk = (await page.getByRole('button', { name: 'Add High knees' }).count()) === 0;
   await page.getByRole('searchbox', { name: 'Search exercises' }).fill('push up');
   const searchOk = (await page.getByRole('button', { name: 'Add Push-up' }).count()) === 1 && (await page.getByRole('button', { name: 'Add Run in place' }).count()) === 0;
-  check('Picker filters: cardio, bodyweight, equipment, search', cardioOk && bwOk && eqOk && searchOk, `cardio=${cardioOk} bw=${bwOk} eq=${eqOk} search=${searchOk}`);
+  check('Picker filters: cardio tile, bodyweight, equipment, search ("abs" only Abs & core, "core" no High knees)', cardioOk && bwOk && eqOk && searchOk && absSearchOk && coreOk, `cardio=${cardioOk} bw=${bwOk} eq=${eqOk} search=${searchOk} abs=${absSearchOk} core=${coreOk}`);
   await page.getByRole('button', { name: 'Add Push-up' }).click();
   await page.getByText('How to beat it', { exact: true }).waitFor();
   check('+ Add opens the config sheet: sets, target, how to beat', (await page.getByRole('textbox', { name: 'Sets', exact: true }).count()) === 1 && (await page.getByRole('textbox', { name: 'Reps', exact: true }).count()) === 1);
+  check('Config sheet header: "Chest · Bodyweight"', (await page.locator('.sheet').getByText('Chest · Bodyweight', { exact: true }).count()) === 1);
   await page.getByRole('button', { name: 'More Sets' }).click();
   await shot('19b-config-sheet');
   await page.getByRole('button', { name: 'Add to plan', exact: true }).click();
   check('Back in the list with the search kept; the row shows Added', (await page.getByRole('searchbox', { name: 'Search exercises' }).inputValue()) === 'push up' && (await pushRow.getByText('Added', { exact: true }).count()) === 1 && (await page.getByRole('status').filter({ hasText: 'Push-up added' }).count()) === 1);
-  await page.getByRole('searchbox', { name: 'Search exercises' }).fill('');
   for (const n of ['Dumbbell curl', 'Run in place']) {
+    await page.getByRole('searchbox', { name: 'Search exercises' }).fill(n);
     await page.getByRole('button', { name: `Add ${n}`, exact: true }).click();
     await page.getByRole('button', { name: 'Add to plan', exact: true }).click();
   }
+  await page.getByRole('searchbox', { name: 'Search exercises' }).fill('');
+  check('Plan summary bar names the groups', (await page.getByRole('button', { name: /^3 added · Chest, Biceps \+1/ }).count()) === 1, await page.locator('.summary-bar').innerText());
   await page.getByPlaceholder('e.g. Push day').fill('Gym A');
   await page.getByRole('button', { name: 'Description', exact: true }).click();
   await page.getByPlaceholder(/Chest and arms/).fill('Quick full body');
@@ -320,14 +482,14 @@ try {
   });
   check('Imported plan is a copy (Home edited, Gym original unchanged)', counts === 'gym:3,home:2', counts);
 
-  // Start the plan at Gym: only its exercises, plus "Show all exercises here".
+  // Start the plan at Gym: only its exercises, plus "More exercises by body part".
   await page.getByRole('radio', { name: 'Gym', exact: true }).first().click();
   await page.getByRole('button', { name: 'Start Gym A', exact: true }).click();
   await page.getByRole('heading', { name: 'Gym A', level: 1 }).waitFor();
   const onlyPlan = (await page.getByRole('button', { name: /Bodyweight squat/ }).count()) === 0;
-  await page.getByRole('button', { name: /Show all exercises here/ }).click();
-  check('A plan shows only its exercises, with "Show all exercises here"', onlyPlan && (await page.getByRole('button', { name: /Bodyweight squat/ }).count()) === 1);
-  await page.getByRole('button', { name: /Show all exercises here|Hide other exercises/ }).click();
+  await openSessionGroup('Legs');
+  check('A plan shows only its exercises; "More exercises by body part" -> Legs has Bodyweight squat', onlyPlan && (await page.getByRole('button', { name: /^Bodyweight squat/ }).count()) === 1);
+  await page.getByRole('button', { name: 'Hide more exercises' }).click();
 
   // Timer: 3-2-1-GO, big clock, big Stop; Stop fills the time and starts the rest.
   await page.getByRole('button', { name: /Run in place/ }).first().click();
@@ -354,6 +516,35 @@ try {
   await page.getByRole('button', { name: /Added to "Gym A"/ }).waitFor();
   await dismissRewards();
   check('New exercise added to the running plan from its unlock card', (await page.getByRole('button', { name: /High knees/ }).count()) === 1);
+
+  // Log an abs set from "More exercises by body part" (spec 2026-11-30 §5, done-when 5): 2 taps to see abs.
+  await openSessionGroup('Abs & core');
+  const more = page.getByRole('region', { name: 'More exercises by body part' });
+  check('Session: Abs & core shows Dead bug and Standing knee raise as cards', (await more.getByRole('button', { name: /^Dead bug/ }).count()) === 1 && (await more.getByRole('button', { name: /^Standing knee raise/ }).count()) === 1);
+  const sessionLeaks = await leakedNames(more);
+  check('Surprise rule in the session group view', sessionLeaks.length === 0, sessionLeaks.join(', '));
+  await more.getByRole('button', { name: /^Dead bug/ }).click();
+  check('Open card shows the safety line under the cue', await more.locator('.ex-card.open').getByText('Pain? Stop and talk to a doctor.', { exact: true }).isVisible());
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${OUT}/session-more-by-body-part.png`, fullPage: true });
+  // Review nit 5: numbers typed but not logged survive Back to the grid and re-opening the group.
+  await more.locator('.ex-card.open input[aria-label="Reps"]').fill('17');
+  await page.getByRole('button', { name: 'Back to body parts' }).click();
+  await tile('Abs & core').click();
+  await page.getByRole('heading', { name: 'Abs & core', level: 3 }).waitFor();
+  if (!(await more.locator('.ex-card.open').count())) await more.getByRole('button', { name: /^Dead bug/ }).click();
+  const keptReps = await more.locator('.ex-card.open input[aria-label="Reps"]').inputValue();
+  check('Session: typed-but-unlogged reps kept after Back and re-opening the group', keptReps === '17', `reps=${keptReps}`);
+  await more.getByRole('button', { name: 'Log set + rest' }).click();
+  await page.getByText(/^(Set logged|🏆)/).first().waitFor();
+  await dismissRewards();
+  const deadBugSets = await page.evaluate(async () => {
+    const { db } = await import('/src/data/db.ts');
+    const s = (await db.sessions.toArray()).find((x) => x.status === 'active');
+    return (await db.sets.toArray()).filter((x) => x.sessionId === s?.id && x.exerciseId === 'dead_bug' && !x.deleted).length;
+  });
+  check('Logged a Dead bug set from the body-part view; rest started', deadBugSets === 1 && (await page.getByText('Resting').isVisible()), `sets=${deadBugSets}`);
+  await page.getByRole('button', { name: 'Hide more exercises' }).click();
 
   // History: tap it, see days with the best set, records marked, and a trend chart.
   // (One earlier day of push-ups, so there are 2 days to chart.)
@@ -407,7 +598,8 @@ try {
   await page.getByRole('button', { name: /^Time/ }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'Change', exact: true }).click();
-  await page.waitForTimeout(300);
+  // Changing measures re-checks records: wait for the label instead of a fixed 300 ms (flaky with more data).
+  await page.getByRole('button', { name: 'How Push-up is measured' }).filter({ hasText: 'Reps + Time' }).waitFor({ timeout: 5000 }).catch(() => {});
   check('Push-up can be measured by reps + time', (await page.getByRole('button', { name: 'How Push-up is measured' }).textContent()).includes('Reps + Time'));
 
   // Edit a set from History, with "are you sure?"
@@ -473,15 +665,15 @@ try {
   await page.waitForTimeout(400);
   await page.locator('.tabbar').getByRole('button', { name: 'Home' }).click();
   await page.waitForTimeout(600);
-  check('Reset: back to level 1 and 5 starters', await page.getByRole('heading', { name: 'Level 1', exact: true }).isVisible() && (await page.getByText(/^5 exercises unlocked/).count()) === 1);
+  check('Reset: back to level 1 and the 49 starters', await page.getByRole('heading', { name: 'Level 1', exact: true }).isVisible() && (await page.getByText(/^49 exercises unlocked/).count()) === 1);
 } catch (e) {
-  check('Flow ran to the end', false, String(e).split('\n')[0]);
+  check('Flow ran to the end', false, String(e).split('\n').slice(0, 14).join(' / '));
   await shot('99-failure');
 } finally {
   check('No page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   console.log('Reward cards seen: ' + rewardsSeen.join(' | '));
   await browser.close();
-  server.kill();
+  stopServer();
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} checks passed`);

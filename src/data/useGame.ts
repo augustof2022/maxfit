@@ -1,9 +1,35 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useMemo } from 'react';
-import { availableExercises, deriveGame, fitsEquipment, gearFor, habitTarget, levelProgress, avatarStage, dailyTotals, ownedEquipment, visibleUnlocks } from '../core/rules';
+import { useEffect, useMemo, useState } from 'react';
+import { availableExercises, dayKey, deriveGame, fitsEquipment, gearCount, gearFor, habitTarget, levelProgress, avatarStage, dailyTotals, ownedEquipment, visibleUnlocks } from '../core/rules';
 import type { Exercise } from '../core/types';
 import { db } from './db';
 import { planLastUsed } from '../core/plans';
+import { msToNextDay, weekGoal, weekStreak } from '../core/calendar';
+
+/** Today's day key, kept fresh: re-read when the app comes back to the front and at each local midnight,
+ *  so day-based values (week streak, today's totals) never go stale while the app stays open (review S4). */
+export function useToday(): string {
+  const [today, setToday] = useState(() => dayKey(Date.now()));
+  useEffect(() => {
+    let timer = 0;
+    const refresh = () => {
+      setToday(dayKey(Date.now())); // same string = no re-render
+      window.clearTimeout(timer);
+      // +1 s so the timer never fires a hair before midnight.
+      timer = window.setTimeout(refresh, msToNextDay(Date.now()) + 1000);
+    };
+    const onVisible = () => document.visibilityState === 'visible' && refresh();
+    refresh();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
+  return today;
+}
 
 /** Everything the screens need, live from the local database. */
 export function useGame() {
@@ -18,6 +44,7 @@ export function useGame() {
   const viewedRows = useLiveQuery(() => db.meta.where('key').startsWith('planViewed:').toArray(), []) ?? [];
   const planViewed = useMemo(() => new Map(viewedRows.map((r) => [r.key.slice('planViewed:'.length), Number(r.value)])), [viewedRows]);
   const planUsed = useMemo(() => planLastUsed(sessions), [sessions]);
+  const today = useToday();
 
   const derived = useMemo(() => {
     if (!profile) return null;
@@ -38,7 +65,8 @@ export function useGame() {
       xpInto: lp.into,
       xpNeed: lp.need,
       stage: avatarStage(lp.level),
-      gear: gearFor(unlocked.length),
+      // New starters do not count; moves made starters count once their old rule is met (2026-11-30).
+      gear: gearFor(gearCount(unlocked, stats)),
       unlocked,
       unlockedAll,
       owned,
@@ -52,8 +80,11 @@ export function useGame() {
       location,
       available: availableExercises(unlocked, location?.equipment ?? []),
       liveSets,
+      weekStreak: weekStreak(sessions, now, weekGoal(profile.settings)),
     };
-  }, [profile, sessions, sets, locations]);
+    // `today` is not read inside, but a new day must recompute everything that uses `now` (review S4).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile, sessions, sets, locations, today]);
 
   return { profile, sessions, sets, locations, weights, customEquipment, plans, planUsed, planViewed, d: derived };
 }

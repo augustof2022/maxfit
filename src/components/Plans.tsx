@@ -5,9 +5,10 @@
 // from another place (a COPY); Duplicate copies it in the same place. No workout without a plan.
 
 import { useEffect, useRef, useState } from 'react';
-import { EXERCISE_BY_ID } from '../core/exercises';
+import { BODY_PART_NAME, EXERCISE_BY_ID } from '../core/exercises';
 import { fmtDay, lastBestText } from '../core/format';
 import { fmtPlanItem, moveItem, PLAN_DESC_MAX, PLAN_NAME_MAX, planError, plansAt } from '../core/plans';
+import { groupsSummary } from '../core/picker';
 import { availableExercises } from '../core/rules';
 import type { Exercise, Location, Plan, PlanItem } from '../core/types';
 import { db } from '../data/db';
@@ -166,7 +167,9 @@ function PlanDetail({ game, plan, onEdit, onDuplicate, onDelete }: { game: Game;
                 <ExIcon ms={ms} exerciseId={ex.id} size="sm" />
                 <span className="meta">
                   <b>{ex.name}</b>
-                  <span className="sub">{fmtPlanItem(it, ms)}</span>
+                  <span className="sub">
+                    {BODY_PART_NAME[ex.group]} · {fmtPlanItem(it, ms)}
+                  </span>
                   <span className="small faint num">{ok ? lastBestText(ms, d.stats.records.get(ex.id)) : 'Locked again (its unlock data was deleted)'}</span>
                 </span>
               </button>
@@ -290,7 +293,7 @@ export function PlanEditor({ game, draft, onClose }: { game: Game; draft: PlanDr
         <section className="editor-summary" aria-label="Exercises in this plan">
           <button ref={summaryRef} className="summary-bar" onClick={() => setReview(!review)} aria-expanded={review} disabled={items.length === 0}>
             <span className="grow">
-              {items.length === 0 ? 'No exercises yet: tap + Add below' : `${items.length} added`}
+              {items.length === 0 ? 'No exercises yet: tap + Add below' : `${items.length} added · ${groupsSummary(items)}`}
               {invalid > 0 && <span style={{ color: 'var(--bad)' }}> · {invalid} not doable here</span>}
             </span>
             {items.length > 0 && (
@@ -312,7 +315,7 @@ export function PlanEditor({ game, draft, onClose }: { game: Game; draft: PlanDr
                       <ExIcon ms={ms} exerciseId={ex.id} size="sm" />
                       <span className="meta">
                         <b>{ex.name}</b>
-                        <span className="sub">{ok ? fmtPlanItem(it, ms) : `Not doable at ${loc?.name ?? 'this place'}`}</span>
+                        <span className="sub">{ok ? `${BODY_PART_NAME[ex.group]} · ${fmtPlanItem(it, ms)}` : `Not doable at ${loc?.name ?? 'this place'}`}</span>
                       </span>
                     </button>
                     <div className="row" style={{ gap: 2 }}>

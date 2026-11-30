@@ -16,7 +16,9 @@ import {
   openChest,
   prFlags,
   profileScore,
+  describeRule,
   ruleMet,
+  ruleProgress,
   sessionXp,
   starterPlan,
   unlockedFrom,
@@ -53,17 +55,20 @@ function set(exerciseId: string, v: Partial<WorkSet>, at = T0): WorkSet {
 }
 
 describe('catalog', () => {
-  it('day 1: five starters, all possible at home with no equipment (knee/incline/push-up, run, run in place)', () => {
+  it('day 1 (body-part ladder, 2026-11-30): 49 starters, 25 of them need no equipment; main\'s 5 are still there', () => {
     const st = buildStats([], [], 0, T0);
-    expect(newUnlocks([], st).sort()).toEqual(['incline_push_up', 'knee_push_up', 'push_up', 'run', 'run_in_place']);
-    expect(newUnlocks([], st).every((id) => EXERCISE_BY_ID[id].equipment.length === 0)).toBe(true);
+    const day1 = newUnlocks([], st);
+    expect(day1.length).toBe(49);
+    expect(day1.filter((id) => EXERCISE_BY_ID[id].equipment.length === 0).length).toBe(25);
+    expect(day1).toEqual(expect.arrayContaining(['incline_push_up', 'knee_push_up', 'push_up', 'run', 'run_in_place']));
   });
   it('every exercise has measures, focus and goals; ids are unique', () => {
     expect(new Set(EXERCISES.map((e) => e.id)).size).toBe(EXERCISES.length);
     for (const e of EXERCISES) {
       expect(e.measures.length, e.id).toBeGreaterThan(0);
       expect(e.focus.length, e.id).toBeGreaterThan(0);
-      expect(e.goals.length, e.id).toBeGreaterThan(0);
+      // Stretching & mobility moves serve none of the 5 goals (exercise-scientist, 2026-11-29): goals [].
+      if (e.group !== 'mobility') expect(e.goals.length, e.id).toBeGreaterThan(0);
     }
   });
   it('every record rule points to a real exercise that unlocks earlier', () => {
@@ -94,9 +99,14 @@ describe('streak', () => {
 });
 
 describe('unlock ladder (Boss R example: 2 days in a row unlocks a new exercise)', () => {
-  it('2-day streak unlocks squat', () => {
-    const st = buildStats([session(0), session(1)], [], 0, T0 + DAY);
-    expect(newUnlocks(['push_up', 'run'], st)).toContain('squat');
+  it('squat is a starter now (2026-11-30); its old 2-day streak still decides when it counts toward gear', () => {
+    expect(EXERCISE_BY_ID.squat.unlock).toEqual({ type: 'start' });
+    expect(EXERCISE_BY_ID.squat.gearRule).toEqual({ type: 'streak', days: 2 });
+  });
+  it('2 sessions + a dead bug record of 10 unlocks the curl-up (the earliest earned step)', () => {
+    const st = buildStats([session(0), session(1)], [set('dead_bug', { reps: 10 })], 0, T0 + DAY);
+    expect(newUnlocks([], st)).toContain('curl_up');
+    expect(newUnlocks([], buildStats([session(0)], [set('dead_bug', { reps: 10 })], 0, T0))).not.toContain('curl_up');
   });
   it('beating a push-up record of 12 unlocks plank', () => {
     const st = buildStats([session(0)], [set('push_up', { reps: 12 })], 0, T0);
@@ -365,5 +375,22 @@ describe('mystery chest', () => {
   it('challenge is met by a set at or above target', () => {
     expect(challengeMet({ exerciseId: 'push_up', target: 12, xp: 100 }, [set('push_up', { reps: 12 })])).toBe(true);
     expect(challengeMet({ exerciseId: 'push_up', target: 12, xp: 100 }, [set('push_up', { reps: 11 })])).toBe(false);
+  });
+});
+
+describe('rule text and progress for small groups (review nits, 2026-11-30)', () => {
+  const run = { type: 'record', exerciseId: 'run', value: 2, measure: 'distance' } as const;
+  const tread = { type: 'record', exerciseId: 'treadmill_run', value: 2, measure: 'distance' } as const;
+  it('no brackets when a group has one part (cooper_12min)', () => {
+    const text = describeRule(EXERCISE_BY_ID.cooper_12min.unlock);
+    expect(text).not.toMatch(/[()]/);
+    expect(text).toMatch(/ OR /);
+  });
+  it('keeps brackets around a nested OR next to another part', () => {
+    expect(describeRule({ type: 'all', rules: [{ type: 'any', rules: [run, tread] }, { type: 'sessions', count: 6 }] })).toMatch(/^\(.+ OR .+\) \+ Finish 6 sessions$/);
+  });
+  it('an OR with no progress yet shows its first part, never a made-up 0/1', () => {
+    const st = buildStats([], [], 0, T0);
+    expect(ruleProgress({ type: 'any', rules: [{ type: 'sessions', count: 3 }, { type: 'streak', days: 2 }] }, st)).toEqual({ current: 0, needed: 3 });
   });
 });

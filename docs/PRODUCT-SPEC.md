@@ -44,5 +44,13 @@ Status key: ✅ built and tested · 🟡 built, needs a device or Renz's action 
 | R5-3 | Exercise picker (row list) | New plan and Edit plan show a list: name, body parts, description, Watch the steps, Last (date), Best, "→ Beat", + Add. + Add → sheet: sets, target, how to beat → back with search + filters kept, row shows "Added". Filters: search, Cardio / body parts, Any / Bodyweight / Equipment. Only unlocked exercises doable at the place | Unit: search, areas, kit, chips. E2E: row contents, every filter, sheet, Added + kept search | ✅ |
 | R5-4 | Design pass, every screen | docs/DESIGN.md (from impeccable + taste-skill sources): tokens, one button family, grouped lists, Lucide icons instead of emoji, no eyebrows, 150–250 ms motion, Cinzel only on the reward card | Screenshots of every screen and state at 412×915 in docs/screens/round5/ | ✅ (skills not installable here: followed from source) |
 
+## Round 6 (Boss R, 2026-11-29: week streak calendar + exercises for every body part)
+
+| # | Item | What we built | Test | Status |
+|---|---|---|---|---|
+| R6-1 | Streak in a calendar, weeks Sunday to Saturday | Home "Week streak" card: N weeks in a row, best, Sun–Sat strip with today, month grid with each week's count; a week counts at N workout days (Settings, 1–7, default 3); first week needs only the days left; changing N re-checks past weeks; "today" refreshes at midnight | Unit: 25 calendar tests (Sat→Sun, GMT+8 midnight, deleted sessions). E2E: card, today marked, month toggle, stepper | ✅ |
+| R6-2 | Every body part has bodyweight and equipment moves, ranked easy → hard, 1–2 starters each, harder moves unlock strategically | 124 moves (78 kept + 46 new) in 12 body parts, each with a Bodyweight and an Equipment ladder ranked "Lv r/of"; 2+2 starters per part (abs: Standing knee raise, Dead bug); harder moves = record on the easier move + sessions (e.g. push-up → wide → decline → archer); every home-kit move reachable at home; science plan in docs/research/2026-11-29-body-part-ladder.md | Unit: no re-lock and gear never lower (600 + 18,000 random histories vs main), reachability per kit. Balance: steady first push-up variation day 17, no day > 3 unlocks. Upgrade e2e from real v0.4 data 65/65 | ✅ |
+| R6-3 | Find a body part fast | Exercise picker: 12 body-part tiles → group view (Bodyweight / With equipment, nameless "Next surprise" with Needs + progress, safety line); same grid in a session ("More exercises by body part"); search by name / body part / muscle | E2E: Abs & core in 2 taps, log a dead bug from the grid, no locked name leaks | ✅ |
+
 ## Out of scope for v0.1 (see `team/BACKLOG.md`)
 Exercise images/videos, custom exercises, Play Store release, social features, GPS distance.

@@ -14,6 +14,10 @@ Code: `src/core/exercises.ts` (ladder) and `src/core/rules.ts` (all numbers). Te
 
 ## Unlock ladder (Renz: "start with running and push-ups; 2 days in a row unlocks a new one")
 
+> **Since 2026-11-30 the ladder is by body part** (see "Body-part ladder" at the end of this file).
+> The tier table below is the first ladder (2026-11-17), kept as history. The live ladder is
+> `src/core/exercises.ts` (grouped by body part, one line per move).
+
 Unlocks never re-lock. Streak rules use the best streak ever, so a broken streak never takes
 anything away. Records = the best single set.
 
@@ -206,3 +210,73 @@ a real user who runs in place often reaches 90 s in about 14 practice sessions [
   bottom of the range (double progression, [Design choice] per docs/research/EXERCISE-LADDER.md).
 - Challenges from chests skip "same" moves (one plain number does not fit them).
 - Balance unchanged (records do not drive unlock pacing): steady 57, casual 35, home 56 of 73 in 90 days.
+
+## Body-part ladder (2026-11-30)
+
+Science: `docs/research/2026-11-29-body-part-ladder.md` (exercise-scientist). Data as code: `scripts/research/proposal.ts`
+(`npx tsx scripts/research/proposal.ts check`); `src/core/exercises.ts` is generated from it (one line per move).
+PM decisions: `team/DECISIONS.md` 2026-11-30.
+
+- **124 moves** = main v0.4's 78 ids (kept: name, measures, beat, base, requires, demo, equipment) + 46 new. The 6
+  optional moves of the doc were dropped (reverse snow angel, towel hang, dumbbell wrist curl, lunge with reach, foam roll
+  upper back, dumbbell single-leg calf raise). Main frozen for tests: `src/core/fixtures/main-v04.ts`.
+- **12 groups** (`Exercise.group`, `BODY_PARTS` in Renz's order): Chest, Back, Shoulders, Biceps, Triceps, Forearms & grip,
+  Abs & core, Legs, Glutes, Calves, Cardio, Stretching & mobility. Each group has two ladders: **bodyweight** (no equipment)
+  and **equipment**; `Exercise.rank` = the step in that ladder (1 = easiest). `focus` (goal profile) is unchanged.
+- **Starters:** every group has at least 2 bodyweight + 2 equipment starters (chest 3 bodyweight). Day 1: 25 moves with no
+  equipment, 49 at a full gym (main: 5). Equipment starters show only where a place has the equipment.
+- **Nothing re-locks.** Each main id is unchanged, made a starter (15 ids), or gets `any[main rule, new path]` (9 ids).
+  Main's deadlift and overhead-press rules are exactly as on main. Unit test: 600 random histories in 5 kits, 0 lost unlocks.
+- **`loaded` record rules:** a new edge from a weight move counts only sets with weight > 0 kg ("12 reps with weight").
+  Only on the 7 new edges (dumbbell bench press, bench press new path, side raise, hammer curl, overhead extension,
+  barbell squat new path, barbell hip thrust). Main's own edges never get it.
+- **Gear (`gearCount`):** every non-starter counts. A starter counts only when its `gearRule` is met: main's 5 day-1
+  starters always; the 15 promoted starters once their old main rule is met; new starters never. Thresholds unchanged
+  (6/8/11/15/20/27). Unit test: gear is never lower than main for the same data (600 random histories, 5 kits).
+- **Starters never get an unlock card.** At session end they join `revealed` quietly, so an existing user is not shown 20–40
+  cards on the first session after this update. A new profile starts with only the bodyweight starters "revealed".
+- **Hint text** brackets nested parts: `(A OR B) + C`. Helpers for the screens: `groupByBodyPart(unlocked, stats, equipment)`
+  (per group: open moves by rank, ladder levels, and the next locked move this place can open, judged only by branches whose
+  record moves fit the equipment), `ladderLevel`, `ladderOf`. UI spec: `docs/specs/2026-11-30-body-parts-on-main.md`.
+
+### Pacing changes from the doc [Design choice, game-designer, 2026-11-30]
+| Move | Doc | Now | Why |
+|---|---|---|---|
+| Curl-up | dead bug 10 + 2 sessions | (dead bug 8 + 2 sessions) OR 2 days in a row | Keeps Renz's "2 days in a row unlocks a new one" (squat is a starter now); no longer opens with bird dog (also dead bug 10) |
+| Dumbbell bench press | (floor press 12 loaded OR push-up 15) + 6 sessions | push-up branch 14 | Push-up 15 also opens decline push-up and bench press (3 on one day) |
+| Deep squat hold | hip flexor 30 s + squat 15 + 6 sessions | squat 13 | Squat 15 also opens split squat and burpee |
+| Towel leg curl | glute bridge 20 + 6 sessions | glute bridge 19 | Bridge 20 also opens hip thrust and single-leg bridge; 18 put it on the day of diamond push-up + dips (4 unlocks) |
+| Hammer curl | curl 12 loaded + 4 sessions | 5 sessions | Opened with pull-up and chin-up (main's pair) |
+| Dumbbell side raise | press 10 loaded + 4 sessions | 5 sessions | Session 4 also opens sit-up and jumping jack |
+| Plank shoulder tap (new path) | high plank 30 s + 3 sessions | 5 sessions | Same day-4 cluster at home |
+| Close-grip push-up (session path, doc section 14) | push-up 11 + 14 sessions | push-up 11 + 12 sessions | Staggered so no day has 4 unlocks (scientist range: >= 12 sessions) |
+| Sumo squat (session path) | squat 10 + 18 sessions | squat 10 + 20 sessions | Same |
+| Marching glute bridge (session path) | bridge 10 + 22 sessions | bridge 10 + 20 sessions | Same |
+| Single-leg calf raise (session path) | calf raise 11 + 26 sessions | unchanged | Same |
+| barbell_squat equipment | doc Q-1: add squat_rack | unchanged (barbell) | Adding a rack would hide an unlocked move at a place with a barbell but no rack; cue already says "use a rack". Renz to answer Q-1 |
+
+### Balance (2026-11-30, 90 days, visible unlocks only)
+The sim counts only moves the user can do with their equipment, as the app shows them; "before" = main v0.4 run with
+the same sim. `hints` = main's user model (follows the next-unlock hints); `groups` = follows Train's body-part groups
+(`npm run balance -- casual groups`). "After" = with the 4 session paths of the research addendum (section 14) and the
+pacing table above.
+
+| Measure | Steady before | Steady after (hints / groups) | Casual before | Casual after (hints / groups) | Home before | Home after (hints / groups) |
+|---|---|---|---|---|---|---|
+| Unlocked (of doable non-secret) | 55 of 71 | 82 / 98 of 115 | 27 of 71 | 65 / 73 of 115 | 38 of 46 | 56 / 61 of 72 |
+| First earned unlock | day 2 | day 2 / day 2 | day 2 | day 2 / day 2 | day 2 | day 2 / day 2 |
+| Most unlocks in one day | 3 | 2 / 3 | 3 | 2 / 3 | 2 | 3 / 2 |
+| Days with 3+ unlocks | 4 | 0 / 3 | 1 | 0 / 1 | 0 | 1 / 0 |
+| Weeks with no unlock (of 13) | 2 | 1 / 0 | 6 | 0 / 0 | 1 | 3 / 1 |
+| First push-up variation | day 8 | day 17 / day 9 | never | day 59 / day 36 | day 8 | day 6 / day 9 |
+| Fighter · Champion · goal 45 min | 9 · 55 · 41 | 11 · 58 · 41 / 10 · 54 · 41 | 17 · – · 80 | 22 · – · 80 / 17 · – · 80 | 10 · 54 · 41 | 10 · 55 · 41 / 10 · 54 · 41 |
+| Crown (27 gear unlocks) | day 16 | day 18 / day 13 | day 79 | day 50 / day 36 | day 40 | day 24 / day 30 |
+| First step triceps / legs / glutes / calves | – | 18 / 81 / – / – ; 13 / 23 / 23 / 30 | – | 65 / – / – / – ; 43 / 72 / 73 / 87 | – | 13 / 51 / 34 / 40 ; 13 / 23 / 23 / 30 |
+
+- A casual user who trains every group (`groups`) now earns a bodyweight step in every group that has one by day 90.
+  The `hints` user almost never trains legs, glutes or calves, so no step there: no training, no unlock (research section 14.2).
+- Every day with 3 unlocks contains one of main's pairs that share a gate (push-up 12 / 15 / 25, negative pull-up 4 / 5).
+  No day has 4. Before the session paths were staggered: 9 days with 3+ across the six runs, one with 4 (the addendum's
+  own counts gave 10, three with 4).
+- Crown comes earlier for casual and home users: OK for now (PM, 2026-11-30; logged for Renz). If it is too fast, add gear
+  tiers above 27, never raise a threshold.

@@ -6,7 +6,8 @@ import { ConfirmHost } from './components/Confirm';
 import { UpdateBar } from './components/UpdateBar';
 import { ChartColumn, Dumbbell, House, PersonStanding, Settings, type LucideIcon } from './components/Icon';
 import { celebrate, CelebrateHost, rewardKey, type Reward } from './components/Celebrate';
-import { avatarStage, gearFor } from './core/rules';
+import { avatarStage, deriveGame, gearCount, gearFor } from './core/rules';
+import { EXERCISE_BY_ID } from './core/exercises';
 import { Home } from './screens/Home';
 import { Train } from './screens/Train';
 import { Progress } from './screens/Progress';
@@ -112,7 +113,8 @@ export default function App() {
     }
     if (!prevU || !prevG) return;
     const out: Reward[] = [
-      ...d.unlocked.filter((id) => !prevU.has(id)).map((exerciseId): Reward => ({ kind: 'exercise', exerciseId })),
+      // Starters (a promoted starter's gear rule met) never get a card, as in finishSession.
+      ...d.unlocked.filter((id) => !prevU.has(id) && EXERCISE_BY_ID[id]?.unlock.type !== 'start').map((exerciseId): Reward => ({ kind: 'exercise', exerciseId })),
       ...d.gear.filter((g) => !prevG.has(g)).map((gearId): Reward => ({ kind: 'gear', gearId })),
     ].filter((r) => !st.shown.has(rewardKey(r)));
     out.forEach((r) => st.shown.add(rewardKey(r)));
@@ -126,8 +128,12 @@ export default function App() {
     const st = seen.current;
     const before = game.d;
     const out: Reward[] = s.unlocked.map((exerciseId): Reward => ({ kind: 'exercise', exerciseId }));
-    if (before) {
-      const count = new Set([...before.unlocked, ...s.unlocked]).size;
+    if (before && game.profile) {
+      // Gear counts the unlocks with the stats AFTER this session (a starter's old rule may be met now).
+      const sessionsAfter = [...game.sessions.filter((x) => x.id !== s.session.id), s.session];
+      const setsAfter = [...game.sets.filter((x) => x.sessionId !== s.session.id && !x.deleted), ...s.sets];
+      const after = deriveGame(game.profile, sessionsAfter, setsAfter, Date.now()).stats;
+      const count = gearCount([...before.unlocked, ...s.unlocked], after);
       for (const gearId of gearFor(count)) if (!before.gear.includes(gearId)) out.push({ kind: 'gear', gearId });
     }
     if (s.levelAfter > s.levelBefore) out.push({ kind: 'level', level: s.levelAfter, stageFrom: avatarStage(s.levelBefore), stageTo: avatarStage(s.levelAfter) });
