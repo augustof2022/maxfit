@@ -3,6 +3,7 @@ import { Avatar } from '../components/Avatar';
 import { Bar, CountUp, WeekChart } from '../components/ui';
 import { GoalPicker } from '../components/GoalPicker';
 import { DoneExercises } from '../components/ExerciseHistory';
+import { WeekStreakCard } from '../components/WeekStreakCard';
 import { StartPlanSheet } from '../components/Plans';
 import { keepAwake } from '../lib/alarm';
 import { useState } from 'react';
@@ -93,6 +94,9 @@ export function Home({ game, go }: { game: Game; go: (t: Tab) => void }) {
           />
         )}
       </section>
+
+      {/* Under Today, so Start keeps its place above the fold (spec 2026-11-29 §1.1). */}
+      <WeekStreakCard ws={d.weekStreak} />
 
       {weighDue && (
         <div className="list">

@@ -11,7 +11,15 @@ const BASE = `http://localhost:${PORT}/`;
 const OUT = 'test-results';
 mkdirSync(OUT, { recursive: true });
 
-const server = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { stdio: 'pipe', env: { ...process.env, TZ: 'Asia/Manila' } });
+// detached = its own process group, so the finally block stops exactly this vite (npx + its child) and nothing else.
+const server = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { stdio: 'pipe', detached: true, env: { ...process.env, TZ: 'Asia/Manila' } });
+const stopServer = () => {
+  try {
+    process.kill(-server.pid, 'SIGTERM');
+  } catch {
+    /* already gone */
+  }
+};
 await new Promise((res, rej) => {
   server.stdout.on('data', (d) => String(d).includes('Local') && res());
   server.on('exit', () => rej(new Error('vite exited')));
@@ -66,6 +74,22 @@ try {
   check('Starter: 5 home-friendly exercises unlocked', await page.getByText(/^5 exercises unlocked/).isVisible());
   check('Goal prompt shows on first open', await page.getByRole('heading', { name: 'What is your goal?' }).isVisible());
   await shot('01-home');
+
+  // Week streak card (spec 2026-11-29 §1): empty state, fold check, month toggle, no future months.
+  const ws = page.getByTestId('week-streak');
+  check('Week streak card shows on Home', await ws.isVisible());
+  check('Empty week copy', (await page.getByTestId('week-status').textContent()) === 'Train 3 days this week to start your week streak.');
+  const tabTop = (await page.locator('.tabbar').boundingBox())?.y ?? 844;
+  const startBox = await page.getByRole('button', { name: 'Start session' }).boundingBox();
+  check('Start session is above the fold at 390x844', !!startBox && startBox.y >= 0 && startBox.y + startBox.height <= tabTop, startBox ? `bottom y=${Math.round(startBox.y + startBox.height)}, tab bar y=${Math.round(tabTop)}` : 'no box');
+  const wsBox = await ws.boundingBox();
+  check('Week card sits under Start session', !!wsBox && !!startBox && wsBox.y > startBox.y + startBox.height, wsBox ? `card top y=${Math.round(wsBox.y)}` : '');
+  await page.getByRole('button', { name: 'Show month' }).click();
+  check('Month view toggles on', (await page.locator('table.cal').count()) === 1 && (await page.getByRole('button', { name: 'Show this week' }).getAttribute('aria-expanded')) === 'true');
+  check('No future months (next arrow aria-disabled)', (await page.getByRole('button', { name: /^Next month/ }).getAttribute('aria-disabled')) === 'true');
+  check('No sessions: previous arrow aria-disabled on this month', (await page.getByRole('button', { name: /^Previous month/ }).getAttribute('aria-disabled')) === 'true');
+  await page.getByRole('button', { name: 'Show this week' }).click();
+  check('Month view toggles off', (await page.locator('table.cal').count()) === 0 && (await page.locator('ol.strip').count()) === 1);
 
   // Home's Start opens the plans of this place: there is no plan-less session anywhere (Chief of Staff review).
   await page.getByRole('button', { name: 'Start session' }).click();
@@ -148,6 +172,63 @@ try {
   await dismissRewards();
   await shot('07-summary');
   await page.getByRole('button', { name: 'Done' }).click();
+
+  // Week streak after the first finished session: today's disc is filled, "1/N this week".
+  // N = 3, except in the very first week, which needs only the days left (Fri: 2, Sat: 1).
+  await page.locator('.tabbar').getByRole('button', { name: 'Home' }).click();
+  await page.getByTestId('week-streak').waitFor();
+  const todayKey = await page.evaluate(async () => (await import('/src/core/rules.ts')).dayKey(Date.now()));
+  const firstNeed = Math.min(3, 7 - new Date(`${todayKey}T00:00:00Z`).getUTCDay());
+  check("Today's disc is marked after a session", (await page.locator(`ol.strip [data-day="${todayKey}"]`).getAttribute('class'))?.split(' ').includes('on') ?? false);
+  const status1 = (await page.getByTestId('week-status').textContent()) ?? '';
+  check(`"1/${firstNeed} this week" shows`, firstNeed === 1 ? status1.includes('Week counted') : status1.startsWith(`1/${firstNeed} this week`), status1);
+  const startBox2 = await page.getByRole('button', { name: /^(Start|Continue) session$/ }).boundingBox();
+  check('Start session still above the fold after a session', !!startBox2 && startBox2.y + startBox2.height <= tabTop, startBox2 ? `bottom y=${Math.round(startBox2.y + startBox2.height)}` : 'no box');
+  await page.waitForTimeout(2500); // let toasts fade
+  await page.getByTestId('week-streak').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${OUT}/home-week-compact.png` });
+  await page.getByRole('button', { name: 'Show month' }).click();
+  check('Month grid marks today', (await page.locator(`table.cal [data-day="${todayKey}"]`).getAttribute('class'))?.split(' ').includes('on') ?? false);
+  check('Current week row shows its count', (await page.locator('table.cal tr.now [data-testid="week-cell"]').textContent())?.includes(`1/${firstNeed}`) ?? false);
+  await page.getByTestId('week-streak').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${OUT}/home-week-month.png` });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.reload();
+  await page.getByTestId('week-streak').waitFor();
+  check('Month view is remembered after reload', (await page.locator('table.cal').count()) === 1);
+  await page.getByRole('button', { name: 'Show this week' }).click();
+
+  // Settings: "A week counts at" stays in 1–7; an empty box saves nothing (review N1); limits keep focus (N3).
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const weekBox = page.getByRole('textbox', { name: 'A week counts at', exact: true });
+  const savedGoal = () => page.evaluate(async () => (await (await import('/src/data/db.ts')).db.profile.get('me'))?.settings.weekGoalDays ?? null);
+  check('Week setting defaults to 3', (await weekBox.inputValue()) === '3');
+  const fewer = page.getByRole('button', { name: 'Fewer days' });
+  await fewer.click();
+  await fewer.click();
+  await page.waitForTimeout(200);
+  await fewer.focus();
+  await fewer.press('Enter'); // at the limit: a no-op, focus stays
+  await page.waitForTimeout(200);
+  check('Week setting stops at 1, button stays focusable', (await weekBox.inputValue()) === '1' && (await fewer.getAttribute('aria-disabled')) === 'true' && (await fewer.evaluate((el) => el === document.activeElement)));
+  await weekBox.fill('9');
+  await page.waitForTimeout(300);
+  check('Typed 9 is clamped to 7', (await weekBox.inputValue()) === '7' && (await page.getByRole('button', { name: 'More days' }).getAttribute('aria-disabled')) === 'true');
+  await weekBox.fill('');
+  await page.waitForTimeout(300);
+  check('Clearing the box saves nothing (stays 7)', (await savedGoal()) === 7, `saved=${await savedGoal()}`);
+  await weekBox.fill('2');
+  await page.waitForTimeout(300);
+  await page.locator('.tabbar').getByRole('button', { name: 'Home' }).click();
+  const status2 = (await page.getByTestId('week-status').textContent()) ?? '';
+  const need2 = Math.min(2, firstNeed);
+  check('Setting 2 updates the Home copy', need2 === 1 ? status2.includes('Week counted') : status2.startsWith('1/2 this week'), status2);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'More days' }).click();
+  await page.waitForTimeout(200);
+  check('Week setting back to 3', (await weekBox.inputValue()) === '3');
 
   // Weight + BMI
   await page.getByRole('button', { name: 'Body' }).click();
@@ -481,7 +562,7 @@ try {
   check('No page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   console.log('Reward cards seen: ' + rewardsSeen.join(' | '));
   await browser.close();
-  server.kill();
+  stopServer();
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} checks passed`);

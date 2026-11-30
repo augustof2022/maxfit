@@ -87,6 +87,8 @@ export interface Settings {
   vibrate: boolean;
   workoutReminder: { enabled: boolean; time: string; days: number[] }; // days: 0=Sun..6=Sat
   weighReminder: { enabled: boolean; time: string; day: number };
+  /** "A week counts at N days" (1–7). Optional: old and synced profiles may lack it; read with weekGoal() (default 3). */
+  weekGoalDays?: number;
 }
 
 export interface Challenge {
