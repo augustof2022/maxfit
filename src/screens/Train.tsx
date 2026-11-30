@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { EXERCISE_BY_ID } from '../core/exercises';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BODY_PART_NAME, EXERCISE_BY_ID } from '../core/exercises';
+import { BodyPartGroup, BodyPartHead, BodyPartIndex, SafetyLine } from '../components/BodyParts';
 import { knownEquipment } from '../core/equipment';
 import { PlaceEditor } from '../components/PlaceEditor';
 import { cardioTotals, fmtClock, inMode, totals, activeSeconds } from '../core/live';
-import { fmtPace, fmtTarget, GOAL_TARGETS, goalFor, nextTarget, starterPlan, suggestedPlan, type ExRecord } from '../core/rules';
+import { fmtPace, fmtTarget, GOAL_TARGETS, goalFor, groupByBodyPart, nextTarget, starterPlan, suggestedPlan, type ExRecord } from '../core/rules';
 import { fmtRecord, fmtSet, lastBestText } from '../core/format';
 import { fmtPlanItem, hasTarget } from '../core/plans';
 import { PlansSection } from '../components/Plans';
@@ -12,7 +13,7 @@ import { Activity, AlarmClock, CircleCheck, CirclePlay, ExIcon, Footprints, Paus
 import { TimerOverlay } from '../components/TimerOverlay';
 import { ExerciseDemo } from '../components/ExerciseDemo';
 import { fmtLevel, fmtValues, isCardioFlow, levelOf } from '../core/measures';
-import type { Beat, Exercise, Goal, LiveMode, Measure, PlanItem, Session, Settings, WorkSet } from '../core/types';
+import type { Beat, BodyPart, Exercise, Goal, LiveMode, Measure, PlanItem, Session, Settings, WorkSet } from '../core/types';
 import { cancelCardio, discardSession, finishCardio, finishSession, logSet, restartRest, setMode, startCardio, startSession, updateProfile, type SessionSummary } from '../data/repo';
 import { confirmAsk } from '../components/Confirm';
 import { EditSetSheet, MeasureInputs, MeasureSheet, trackLabel } from '../components/SetEditors';
@@ -96,7 +97,7 @@ function PreSession({ game, toast }: Props) {
         </div>
         <LocationPicker game={game} value={loc?.id ?? null} onPick={(id) => updateProfile({ lastLocationId: id })} />
         <p className="small faint">
-          {eq.length ? `${eq.length} equipment ${eq.length === 1 ? 'item' : 'items'} here` : 'Bodyweight only here'} · {d.available.length} exercises you can do. Edit places in Settings.
+          {eq.length ? `${eq.length} equipment ${eq.length === 1 ? 'item' : 'items'} here` : 'Bodyweight only here'} · {d.available.length} exercises you can do in 12 body parts. Edit places in Settings.
         </p>
       </section>
 
@@ -123,13 +124,18 @@ function ActiveSession({ game, toast, onFinished, session }: Props & { session: 
   const sessionSets = d.liveSets.filter((s) => s.sessionId === session.id);
   const starter = starterPlan(d.available, d.stats.sessions, p.goals ?? [], p.focus ?? []);
   const plan = (starter.length ? starter : (p.goals ?? []).length || (p.focus ?? []).length ? suggestedPlan(d.available, p.goals ?? [], p.focus ?? []) : []).map((x) => x.exerciseId);
-  const ordered = [...d.available].sort((a, b) => Number(plan.includes(b.id)) - Number(plan.includes(a.id)));
-  // Started from a saved plan: show only its exercises, in its order ("Show all exercises here" for the rest).
+  // Started from a saved plan: show only its exercises, in its order ("More exercises by body part" for the rest).
   const myPlan = session.planId ? game.plans.find((x) => x.id === session.planId) : undefined;
   const [showAll, setShowAll] = useState(false);
   const planItems = (myPlan?.items ?? []).filter((it) => d.unlocked.includes(it.exerciseId) && EXERCISE_BY_ID[it.exerciseId]);
   const planIds = new Set(planItems.map((it) => it.exerciseId));
-  const others = ordered.filter((e) => !planIds.has(e.id));
+  // The rest by body part (spec 2026-11-30 §5): index grid -> one group with its ladders, as exercise cards.
+  const sessionEq = game.locations.find((l) => l.id === session.locationId)?.equipment;
+  const groups = useMemo(() => groupByBodyPart(d.unlocked, d.stats, sessionEq ?? []), [d.unlocked, d.stats, sessionEq]);
+  const [bp, setBp] = useState<BodyPart | null>(null);
+  const [bpFocus, setBpFocus] = useState<{ head: boolean; tile: BodyPart | null }>({ head: false, tile: null });
+  const bpGroup = bp ? groups.find((g) => g.id === bp)! : null;
+  const moreCount = groups.reduce((n, g) => n + g.open.filter((e) => !planIds.has(e.id)).length, 0);
   const [hist, setHist] = useState<Exercise | null>(null);
 
   useEffect(() => {
@@ -196,11 +202,12 @@ function ActiveSession({ game, toast, onFinished, session }: Props & { session: 
     }
   };
 
-  function renderCard(e: Exercise, planItem?: PlanItem) {
+  function renderCard(e: Exercise, planItem?: PlanItem, groupLine = true) {
     return (
       <ExerciseCard
         key={e.id}
         ex={e}
+        groupLine={groupLine ? BODY_PART_NAME[e.group] : undefined}
         ms={d.measuresOf(e)}
         beat={d.beatOf(e)}
         goals={p.goals ?? []}
@@ -287,18 +294,42 @@ function ActiveSession({ game, toast, onFinished, session }: Props & { session: 
             return renderCard(e, it);
           })}
           <button className="btn secondary" onClick={() => setShowAll(!showAll)} aria-expanded={showAll}>
-            {showAll ? 'Hide other exercises' : `Show all exercises here (${others.length} more)`}
+            {showAll ? 'Hide more exercises' : `More exercises by body part (${moreCount})`}
           </button>
         </section>
       )}
       {!live.cardio && (!myPlan || showAll) && (
-        <section className="group" aria-label="Exercises">
-          {myPlan && (
-            <div className="group-head">
-              <h2>Other exercises here</h2>
-            </div>
+        <section className="group" aria-label="More exercises by body part">
+          {bpGroup ? (
+            <>
+              <BodyPartHead
+                name={bpGroup.name}
+                count={bpGroup.open.filter((e) => !planIds.has(e.id)).length}
+                focus={bpFocus.head}
+                onBack={() => {
+                  setBpFocus({ head: false, tile: bp });
+                  setBp(null);
+                }}
+              />
+              <BodyPartGroup
+                group={bpGroup}
+                equipment={sessionEq ?? []}
+                exclude={planIds}
+                listClass="bp-cards"
+                renderExercise={(e) => <li key={e.id}>{renderCard(e, undefined, false)}</li>}
+              />
+            </>
+          ) : (
+            <BodyPartIndex
+              groups={groups}
+              count={(g) => g.open.filter((e) => !planIds.has(e.id)).length}
+              focusId={bpFocus.tile}
+              onPick={(id) => {
+                setBp(id);
+                setBpFocus({ head: true, tile: null });
+              }}
+            />
           )}
-          {(myPlan ? others : ordered).map((e) => renderCard(e))}
         </section>
       )}
       {hist && <HistorySheet game={game} ex={hist} onClose={() => setHist(null)} />}
@@ -361,6 +392,8 @@ function ActiveSession({ game, toast, onFinished, session }: Props & { session: 
 
 interface CardProps {
   ex: Exercise;
+  /** The group name before the last/best line (left out inside a group view, where the group is the heading). */
+  groupLine?: string;
   ms: Measure[];
   beat: Beat;
   goals: Goal[];
@@ -381,7 +414,7 @@ interface CardProps {
   onLogged: (m: string, exerciseId: string) => void;
 }
 
-function ExerciseCard({ ex, ms, beat, goals, known, rec, sets, open, inPlan, planItem, mode, settings, onToggle, onHistory, onWork, onRest, session, onLogged }: CardProps) {
+function ExerciseCard({ ex, groupLine, ms, beat, goals, known, rec, sets, open, inPlan, planItem, mode, settings, onToggle, onHistory, onWork, onRest, session, onLogged }: CardProps) {
   const baseTarget = nextTarget(ex, rec, ms, goals, beat);
   const planTarget = planItem && hasTarget(planItem.target) ? planItem.target : null;
   const [timing, setTiming] = useState(false);
@@ -443,7 +476,10 @@ function ExerciseCard({ ex, ms, beat, goals, known, rec, sets, open, inPlan, pla
           <b>
             {ex.name} {inPlan && <span className="badge accent">plan</span>}
           </b>
-          <span className="small muted num">{lastBestText(ms, rec)}</span>
+          <span className="small muted num">
+            {groupLine ? `${groupLine} · ` : ''}
+            {lastBestText(ms, rec)}
+          </span>
           {planItem && (
             <>
               <span className="small plan-line">
@@ -479,6 +515,7 @@ function ExerciseCard({ ex, ms, beat, goals, known, rec, sets, open, inPlan, pla
             </p>
           )}
           <p className="small muted">{ex.cue}</p>
+          <SafetyLine />
           <div className="row wrap" style={{ gap: 'var(--s2)' }}>
             <button className="btn secondary sm" onClick={() => setDemo(true)}>
               <CirclePlay size={18} aria-hidden /> How to do it

@@ -245,8 +245,8 @@ export function SettingsScreen({ game, toast }: { game: Game; toast: (t: string)
           <h2>Week streak</h2>
         </div>
         <div className="card stack">
-          <Stepper label="A week counts at" unit="days" value={weekGoal(s)} min={1} max={7} step={1} lessLabel="Fewer days" moreLabel="More days" onChange={(v) => updateSettings({ weekGoalDays: weekGoal({ weekGoalDays: v }) })} />
-          <p className="note">Weeks run Sunday to Saturday. A week with this many workout days adds 1 to your week streak. A workout day is any day you finish a session.</p>
+          <Stepper label="A week counts at" unit={weekGoal(s) === 1 ? 'day' : 'days'} value={weekGoal(s)} min={1} max={7} step={1} lessLabel="Fewer days" moreLabel="More days" onChange={(v) => updateSettings({ weekGoalDays: weekGoal({ weekGoalDays: v }) })} />
+          <p className="note">Weeks run Sunday to Saturday. A week with this many workout days adds 1 to your week streak. A workout day is any day you start a session and finish it.</p>
         </div>
       </section>
 

@@ -82,15 +82,22 @@ try {
 
   // New plan: picker, filter, config sheet, editing
   await page.getByRole('button', { name: 'New plan', exact: true }).first().click();
-  await page.getByRole('list', { name: 'Exercises to add' }).waitFor();
+  await page.getByRole('list', { name: 'Body parts' }).waitFor();
   await shot('04-new-plan-picker');
-  await page.getByRole('radio', { name: 'Cardio', exact: true }).click();
+  const tile = (g) => page.getByRole('button', { name: new RegExp(`^${g.replace(/[&]/g, '\\$&')}\\s*, `) });
+  await tile('Abs & core').click();
+  await shot('bp-02-abs-home');
+  await page.getByRole('button', { name: 'Back to body parts' }).click();
+  await tile('Cardio').click();
   await shot('05-picker-filter-cardio');
-  await page.getByRole('radio', { name: 'All', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to body parts' }).click();
+  await tile('Chest').click();
   await page.getByRole('button', { name: 'Add Push-up', exact: true }).click();
   await page.getByText('How to beat it', { exact: true }).waitFor();
   await shot('06-config-sheet');
   await page.getByRole('button', { name: 'Add to plan', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to body parts' }).click();
+  await tile('Cardio').click();
   await page.getByRole('button', { name: 'Add Run in place', exact: true }).click();
   await page.getByRole('button', { name: 'Add to plan', exact: true }).click();
   await shot('07-picker-added');
@@ -116,6 +123,12 @@ try {
   await page.mouse.wheel(0, 600);
   await shot('11-session-resting-fab');
   await page.getByRole('button', { name: 'Back to work' }).click();
+  await page.getByRole('button', { name: /^More exercises by body part/ }).click();
+  await shot('bp-04-session-index');
+  await tile('Abs & core').click();
+  await page.getByRole('button', { name: /^Dead bug/ }).click();
+  await shot('bp-05-session-abs');
+  await page.getByRole('button', { name: 'Hide more exercises' }).click();
   await page.getByRole('button', { name: /^Run in place/ }).first().click();
   await page.getByRole('button', { name: 'Start timer', exact: true }).click();
   await page.getByText('Get ready').waitFor();
