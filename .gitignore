@@ -8,3 +8,4 @@ android/.gradle
 *.log
 test-results
 *.tsbuildinfo
+.claude/worktrees/
