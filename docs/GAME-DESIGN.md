@@ -245,28 +245,38 @@ PM decisions: `team/DECISIONS.md` 2026-11-30.
 | Curl-up | dead bug 10 + 2 sessions | (dead bug 8 + 2 sessions) OR 2 days in a row | Keeps Renz's "2 days in a row unlocks a new one" (squat is a starter now); no longer opens with bird dog (also dead bug 10) |
 | Dumbbell bench press | (floor press 12 loaded OR push-up 15) + 6 sessions | push-up branch 14 | Push-up 15 also opens decline push-up and bench press (3 on one day) |
 | Deep squat hold | hip flexor 30 s + squat 15 + 6 sessions | squat 13 | Squat 15 also opens split squat and burpee |
-| Towel leg curl | glute bridge 20 + 6 sessions | glute bridge 18 | Bridge 20 also opens hip thrust and single-leg bridge |
+| Towel leg curl | glute bridge 20 + 6 sessions | glute bridge 19 | Bridge 20 also opens hip thrust and single-leg bridge; 18 put it on the day of diamond push-up + dips (4 unlocks) |
+| Hammer curl | curl 12 loaded + 4 sessions | 5 sessions | Opened with pull-up and chin-up (main's pair) |
 | Dumbbell side raise | press 10 loaded + 4 sessions | 5 sessions | Session 4 also opens sit-up and jumping jack |
 | Plank shoulder tap (new path) | high plank 30 s + 3 sessions | 5 sessions | Same day-4 cluster at home |
+| Close-grip push-up (session path, doc section 14) | push-up 11 + 14 sessions | push-up 11 + 12 sessions | Staggered so no day has 4 unlocks (scientist range: >= 12 sessions) |
+| Sumo squat (session path) | squat 10 + 18 sessions | squat 10 + 20 sessions | Same |
+| Marching glute bridge (session path) | bridge 10 + 22 sessions | bridge 10 + 20 sessions | Same |
+| Single-leg calf raise (session path) | calf raise 11 + 26 sessions | unchanged | Same |
 | barbell_squat equipment | doc Q-1: add squat_rack | unchanged (barbell) | Adding a rack would hide an unlocked move at a place with a barbell but no rack; cue already says "use a rack". Renz to answer Q-1 |
 
 ### Balance (2026-11-30, 90 days, visible unlocks only)
-The sim now counts only moves the user can do with their equipment, as the app shows them; "before" = main v0.4 run with
+The sim counts only moves the user can do with their equipment, as the app shows them; "before" = main v0.4 run with
 the same sim. `hints` = main's user model (follows the next-unlock hints); `groups` = follows Train's body-part groups
-(`npm run balance -- casual groups`).
+(`npm run balance -- casual groups`). "After" = with the 4 session paths of the research addendum (section 14) and the
+pacing table above.
 
 | Measure | Steady before | Steady after (hints / groups) | Casual before | Casual after (hints / groups) | Home before | Home after (hints / groups) |
 |---|---|---|---|---|---|---|
-| Unlocked (of doable non-secret) | 55 of 71 | 87 / 96 of 115 | 27 of 71 | 65 / 69 of 115 | 38 of 46 | 56 / 58 of 72 |
+| Unlocked (of doable non-secret) | 55 of 71 | 82 / 98 of 115 | 27 of 71 | 65 / 73 of 115 | 38 of 46 | 56 / 61 of 72 |
 | First earned unlock | day 2 | day 2 / day 2 | day 2 | day 2 / day 2 | day 2 | day 2 / day 2 |
-| Days with 3+ unlocks | 4 | 2 / 3 (one with 4) | 1 | 1 / 1 | 0 | 1 / 1 |
-| Weeks with no unlock (of 13) | 2 | 0 / 0 | 6 | 2 / 1 | 1 | 2 / 1 |
-| First push-up variation | day 8 | day 16 / day 9 | never | day 58 / day 36 | day 8 | day 6 / day 9 |
-| Fighter · Champion · goal 45 min | 9 · 55 · 41 | 11 · 58 · 41 / 10 · 54 · 41 | 17 · – · 80 | 22 · – · 80 / 17 · – · 80 | 10 · 54 · 41 | 10 · 57 · 41 / 10 · 54 · 41 |
-| Crown (27 gear unlocks) | day 16 | day 18 / day 13 | day 79 | day 50 / day 36 | day 40 | day 23 / day 37 |
+| Most unlocks in one day | 3 | 2 / 3 | 3 | 2 / 3 | 2 | 3 / 2 |
+| Days with 3+ unlocks | 4 | 0 / 3 | 1 | 0 / 1 | 0 | 1 / 0 |
+| Weeks with no unlock (of 13) | 2 | 1 / 0 | 6 | 0 / 0 | 1 | 3 / 1 |
+| First push-up variation | day 8 | day 17 / day 9 | never | day 59 / day 36 | day 8 | day 6 / day 9 |
+| Fighter · Champion · goal 45 min | 9 · 55 · 41 | 11 · 58 · 41 / 10 · 54 · 41 | 17 · – · 80 | 22 · – · 80 / 17 · – · 80 | 10 · 54 · 41 | 10 · 55 · 41 / 10 · 54 · 41 |
+| Crown (27 gear unlocks) | day 16 | day 18 / day 13 | day 79 | day 50 / day 36 | day 40 | day 24 / day 30 |
+| First step triceps / legs / glutes / calves | – | 18 / 81 / – / – ; 13 / 23 / 23 / 30 | – | 65 / – / – / – ; 43 / 72 / 73 / 87 | – | 13 / 51 / 34 / 40 ; 13 / 23 / 23 / 30 |
 
-Not met: a casual user earns no bodyweight step in triceps, legs, glutes or calves by day 90 (each group is trained about
-every 3rd session at +1 rep per 2 visits, so gates above ~11 reps are not reached; glutes and legs use main's own gates).
-Remaining 3-unlock days come mostly from main's shared gates (push-up 12 / 15 / 25, negative pull-up 4 / 5) and the two
-stretch starters reaching 30 s together. Crown comes earlier for casual and home users: if Renz finds gear too fast, add
-gear tiers above 27 (never raise a threshold).
+- A casual user who trains every group (`groups`) now earns a bodyweight step in every group that has one by day 90.
+  The `hints` user almost never trains legs, glutes or calves, so no step there: no training, no unlock (research section 14.2).
+- Every day with 3 unlocks contains one of main's pairs that share a gate (push-up 12 / 15 / 25, negative pull-up 4 / 5).
+  No day has 4. Before the session paths were staggered: 9 days with 3+ across the six runs, one with 4 (the addendum's
+  own counts gave 10, three with 4).
+- Crown comes earlier for casual and home users: OK for now (PM, 2026-11-30; logged for Renz). If it is too fast, add gear
+  tiers above 27, never raise a threshold.
