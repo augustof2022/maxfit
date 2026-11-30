@@ -71,7 +71,8 @@ try {
   await page.getByRole('heading', { name: 'MaxFit' }).waitFor();
   await page.getByRole('heading', { name: 'Level 1', exact: true }).waitFor();
   check('Home loads with level 1 avatar', true);
-  check('Starter: 5 home-friendly exercises unlocked', await page.getByText(/^5 exercises unlocked/).isVisible());
+  // Body-part ladder (2026-11-30): 49 starters; the seeded Gym has every item, so all 49 show.
+  check('Starter: 49 exercises unlocked on day 1 (body-part ladder)', await page.getByText(/^49 exercises unlocked/).isVisible());
   check('Goal prompt shows on first open', await page.getByRole('heading', { name: 'What is your goal?' }).isVisible());
   await shot('01-home');
 
@@ -240,7 +241,7 @@ try {
   check('BMI 70 kg / 170 cm = 24.2 Normal', await page.getByText('Normal').first().isVisible());
   await shot('08-body');
 
-  // Simulate yesterday's session to test the 2-day streak unlock (Boss R's example).
+  // Simulate yesterday's session to test the 2-day streak unlock (Boss R's example; now the curl-up).
   await page.evaluate(async () => {
     const { db } = await import('/src/data/db.ts');
     const t = Date.now() - 86400000;
@@ -259,7 +260,8 @@ try {
   await page.getByRole('button', { name: 'Finish session' }).click();
   await page.getByRole('button', { name: 'Finish', exact: true }).click();
   await page.getByRole('heading', { name: /Session complete/ }).waitFor();
-  check('2-day streak unlocks Bodyweight squat (grand card)', await page.getByText('Bodyweight squat').first().isVisible());
+  // Squat is a starter since 2026-11-30; a 2-day streak now opens the curl-up (Boss R's example).
+  check('2-day streak unlocks Curl-up (grand card)', await page.getByText('Curl-up').first().isVisible());
   await dismissRewards();
   await page.getByRole('button', { name: 'Open mystery chest' }).click();
   await dismissRewards();
@@ -554,7 +556,7 @@ try {
   await page.waitForTimeout(400);
   await page.locator('.tabbar').getByRole('button', { name: 'Home' }).click();
   await page.waitForTimeout(600);
-  check('Reset: back to level 1 and 5 starters', await page.getByRole('heading', { name: 'Level 1', exact: true }).isVisible() && (await page.getByText(/^5 exercises unlocked/).count()) === 1);
+  check('Reset: back to level 1 and the 49 starters', await page.getByRole('heading', { name: 'Level 1', exact: true }).isVisible() && (await page.getByText(/^49 exercises unlocked/).count()) === 1);
 } catch (e) {
   check('Flow ran to the end', false, String(e).split('\n')[0]);
   await shot('99-failure');

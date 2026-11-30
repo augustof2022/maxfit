@@ -6,7 +6,7 @@ import { ConfirmHost } from './components/Confirm';
 import { UpdateBar } from './components/UpdateBar';
 import { ChartColumn, Dumbbell, House, PersonStanding, Settings, type LucideIcon } from './components/Icon';
 import { celebrate, CelebrateHost, rewardKey, type Reward } from './components/Celebrate';
-import { avatarStage, gearFor } from './core/rules';
+import { avatarStage, deriveGame, gearCount, gearFor } from './core/rules';
 import { Home } from './screens/Home';
 import { Train } from './screens/Train';
 import { Progress } from './screens/Progress';
@@ -126,8 +126,12 @@ export default function App() {
     const st = seen.current;
     const before = game.d;
     const out: Reward[] = s.unlocked.map((exerciseId): Reward => ({ kind: 'exercise', exerciseId }));
-    if (before) {
-      const count = new Set([...before.unlocked, ...s.unlocked]).size;
+    if (before && game.profile) {
+      // Gear counts the unlocks with the stats AFTER this session (a starter's old rule may be met now).
+      const sessionsAfter = [...game.sessions.filter((x) => x.id !== s.session.id), s.session];
+      const setsAfter = [...game.sets.filter((x) => x.sessionId !== s.session.id && !x.deleted), ...s.sets];
+      const after = deriveGame(game.profile, sessionsAfter, setsAfter, Date.now()).stats;
+      const count = gearCount([...before.unlocked, ...s.unlocked], after);
       for (const gearId of gearFor(count)) if (!before.gear.includes(gearId)) out.push({ kind: 'gear', gearId });
     }
     if (s.levelAfter > s.levelBefore) out.push({ kind: 'level', level: s.levelAfter, stageFrom: avatarStage(s.levelBefore), stageTo: avatarStage(s.levelAfter) });

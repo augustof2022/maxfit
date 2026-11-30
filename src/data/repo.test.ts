@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { EXERCISE_BY_ID } from '../core/exercises';
 import { totalXp } from '../core/rules';
 import { db } from './db';
 import { addEquipment, deleteEquipment, deleteSession, deleteSet, ensureSeed, exportAll, finishSession, importAll, logSet, resetTrainingData, setExerciseMeasures, setExerciseTrack, migrateRecords, setMode, startSession, updateSession, updateSet, updateWeight, addWeight } from './repo';
@@ -188,17 +189,32 @@ describe('edit and delete (Renz, 2026-11-18)', () => {
   });
 
   it('a move earned without its equipment is revealed once the equipment is added', async () => {
-    await db.locations.bulkPut((await db.locations.toArray()).map((l) => ({ ...l, equipment: ['mat'] }))); // no dumbbells anywhere
-    for (let i = 0; i < 6; i++) {
+    await db.locations.bulkPut((await db.locations.toArray()).map((l) => ({ ...l, equipment: ['mat'] }))); // no rack anywhere
+    for (let i = 0; i < 10; i++) {
       const s = await startSession('home');
       await logSet(s.id, 'push_up', { reps: 5 });
       const sum = await finishSession(s.id);
-      expect(sum.unlocked).not.toContain('db_row'); // db_row unlocks at 6 sessions but needs a dumbbell
+      expect(sum.unlocked).not.toContain('inverted_row'); // unlocks at 10 sessions but needs a squat rack
     }
-    await db.locations.update('home', { equipment: ['mat', 'dumbbell'] });
+    await db.locations.update('home', { equipment: ['mat', 'squat_rack'] });
     const s = await startSession('home');
     await logSet(s.id, 'push_up', { reps: 5 });
-    expect((await finishSession(s.id)).unlocked).toContain('db_row');
+    expect((await finishSession(s.id)).unlocked).toContain('inverted_row');
+  });
+
+  it('body-part ladder (2026-11-30): starters join quietly, so an existing user gets no flood of unlock cards', async () => {
+    // An existing user: main v0.4 had only these 5 starters shown.
+    await db.profile.update('me', { revealed: ['incline_push_up', 'knee_push_up', 'push_up', 'run', 'run_in_place'] });
+    await db.locations.update('home', { equipment: ['mat', 'dumbbell', 'resistance_band'] });
+    const s = await startSession('home');
+    await logSet(s.id, 'push_up', { reps: 5 });
+    const sum = await finishSession(s.id);
+    // No starter gets a card. (The chest may still give one secret: its seed is the random session id.)
+    expect(sum.unlocked.filter((x) => EXERCISE_BY_ID[x].unlock.type === 'start')).toEqual([]);
+    expect(sum.unlocked.length).toBeLessThanOrEqual(1);
+    const p = (await db.profile.get('me'))!;
+    expect(p.revealed).toContain('db_floor_press'); // shown from now on, without a card
+    expect(p.revealed).toContain('calf_raise');
   });
 
   it('logging a heavier weight than ever says NEW WEIGHT; switching to "beat any number" re-checks it', async () => {

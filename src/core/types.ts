@@ -30,6 +30,12 @@ export type Measure = 'reps' | 'time' | 'speed' | 'distance' | 'weight';
  */
 export type Beat = { kind: 'any' } | { kind: 'same'; fixed: 'weight' | 'distance'; beat: 'reps' | 'time' | 'speed' };
 
+/**
+ * The 12 body-part groups of the unlock ladder (Renz, 2026-11-29). Display names: BODY_PARTS in exercises.ts.
+ * Not the same as Focus (the goal profile's 7 areas, kept as is).
+ */
+export type BodyPart = 'chest' | 'back' | 'shoulders' | 'biceps' | 'triceps' | 'forearms_grip' | 'core' | 'legs' | 'glutes' | 'calves' | 'cardio' | 'mobility';
+
 /** Body areas the user can focus on. */
 export type Focus = 'chest' | 'back' | 'shoulders' | 'arms' | 'core' | 'legs' | 'cardio';
 
@@ -48,8 +54,12 @@ export type UnlockRule =
   | { type: 'sessions'; count: number }
   | { type: 'level'; level: number }
   | { type: 'totalMinutes'; minutes: number }
-  /** Best value of one measure (default: the exercise's main measure) reaches `value`. */
-  | { type: 'record'; exerciseId: string; value: number; measure?: Measure }
+  /**
+   * Best value of one measure (default: the exercise's main measure) reaches `value`.
+   * `loaded`: count only sets with weight > 0 kg (a 0 kg set is a different, unloaded move). Used on the
+   * new (2026-11-30) edges from weight moves only; main's older edges never got it, so they cannot re-lock.
+   */
+  | { type: 'record'; exerciseId: string; value: number; measure?: Measure; loaded?: boolean }
   | { type: 'all'; rules: UnlockRule[] }
   | { type: 'any'; rules: UnlockRule[] }
   | { type: 'secret' }; // only from a mystery chest
@@ -57,6 +67,10 @@ export type UnlockRule =
 export interface Exercise {
   id: string;
   name: string;
+  /** Its body-part group. */
+  group: BodyPart;
+  /** Its step in its group's ladder, 1 = easiest. Two ladders per group: bodyweight (no equipment) and equipment. */
+  rank: number;
   /** Default measures, main one first (the user may choose others). */
   measures: Measure[];
   /** All of these must be at the location. Empty = bodyweight, works anywhere. */
@@ -77,6 +91,12 @@ export interface Exercise {
   /** 0 = secret, 1 = starter ... 6 = legend */
   tier: number;
   unlock: UnlockRule;
+  /**
+   * Starters only: when this move counts toward avatar gear. Main's 5 day-1 starters: always ('start').
+   * Moves made starters on 2026-11-30: their old unlock rule, so gear never goes up or down by the change.
+   * Missing on a starter = never counts (new starters are free on day 1). Non-starters always count once unlocked.
+   */
+  gearRule?: UnlockRule;
   /** One-line form cue. */
   cue: string;
 }

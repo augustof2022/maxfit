@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
-import { availableExercises, dayKey, deriveGame, fitsEquipment, gearFor, habitTarget, levelProgress, avatarStage, dailyTotals, ownedEquipment, visibleUnlocks } from '../core/rules';
+import { availableExercises, dayKey, deriveGame, fitsEquipment, gearCount, gearFor, habitTarget, levelProgress, avatarStage, dailyTotals, ownedEquipment, visibleUnlocks } from '../core/rules';
 import type { Exercise } from '../core/types';
 import { db } from './db';
 import { planLastUsed } from '../core/plans';
@@ -65,7 +65,8 @@ export function useGame() {
       xpInto: lp.into,
       xpNeed: lp.need,
       stage: avatarStage(lp.level),
-      gear: gearFor(unlocked.length),
+      // New starters do not count; moves made starters count once their old rule is met (2026-11-30).
+      gear: gearFor(gearCount(unlocked, stats)),
       unlocked,
       unlockedAll,
       owned,
