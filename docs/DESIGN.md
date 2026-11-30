@@ -49,4 +49,10 @@ rules that apply to an app). This file is the result: follow it on every screen.
   reveals. Reduced motion: everything rests and stays visible.
 - **Overlays:** bottom `.sheet` for short tasks (confirm, configure one exercise); full `.page`
   (`.page-head` / `.page-body` / `.page-foot`) for long tasks (the plan editor).
+- **Body-part index (2026-11-30):** a 2-column grid of 12 `.bp-tile` buttons (name + "{n} open" / "Nothing here
+  yet"), always all 12 in Renz's order. A tile opens the group view: `.bp-head` (Back + h3 + count), then one
+  section per ladder (`h4` "Bodyweight" / "With equipment" + "Lv r/of"), then "Pain? Stop and talk to a doctor."
+  Shared by the plan picker (rows) and the session (cards): `src/components/BodyParts.tsx`.
+- **Locked teaser:** nameless "Next surprise" row (lock tile, "Needs: …", bar, current/needed). Not a button, no
+  opacity; never the locked exercise's name, demo, cue or icon (Renz, 2026-11-18).
 - **Copy:** "exercises", never "moves" (Boss R). Buttons say verb + object ("Start", "Add to plan").

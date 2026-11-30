@@ -577,7 +577,8 @@ try {
   await page.getByRole('button', { name: /^Time/ }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'Change', exact: true }).click();
-  await page.waitForTimeout(300);
+  // Changing measures re-checks records: wait for the label instead of a fixed 300 ms (flaky with more data).
+  await page.getByRole('button', { name: 'How Push-up is measured' }).filter({ hasText: 'Reps + Time' }).waitFor({ timeout: 5000 }).catch(() => {});
   check('Push-up can be measured by reps + time', (await page.getByRole('button', { name: 'How Push-up is measured' }).textContent()).includes('Reps + Time'));
 
   // Edit a set from History, with "are you sure?"
