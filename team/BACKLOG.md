@@ -10,3 +10,4 @@
 | 6 | Weekly report: minutes, records, weight change | Motivation | ux-designer |
 | 7 | More surprises: weekly boss challenge, streak freeze item from chests | Long-term fun | game-designer |
 | 8 | Release signing + Play Store listing | Easier install | release-engineer |
+| 9 | Stepper with min > 1 clamps while typing (typing 120 in rest limit saves 15 after the first digit) — found by code-reviewer 2026-11-30, older than the calendar | Wrong value saved | frontend-dev |
