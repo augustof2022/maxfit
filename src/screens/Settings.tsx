@@ -17,7 +17,7 @@ import { appVersion } from '../lib/update';
 import type { Game } from '../data/useGame';
 import { alarm, primeAudio } from '../lib/alarm';
 import { askPermission, isNative } from '../lib/notify';
-import { currentUser, lastSync, signIn, signOut, signUp, syncConfigured, syncNow, type SyncResult } from '../lib/sync';
+import { cloudMode, googleLogin, supabase, type CloudMode, currentUser, lastSync, signIn, signOut, signUp, syncConfigured, syncNow } from '../lib/sync';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -267,7 +267,7 @@ export function SettingsScreen({ game, toast }: { game: Game; toast: (t: string)
         <div className="group-head">
           <h2>Backup</h2>
         </div>
-        <p className="group-note">Save a copy of all your data as a file, or restore one.</p>
+        <p className="group-note">Export training data and plans. Save progress photos separately in Body.</p>
         <div className="row">
           <button
             className="btn secondary grow"
@@ -364,14 +364,19 @@ function SyncCard({ toast }: { toast: (t: string) => void }) {
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
   const [user, setUser] = useState<string | null>(null);
-  const [last, setLast] = useState<SyncResult | null>(null);
+  const last = useLiveQuery(() => lastSync(), []);
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<CloudMode | 'checking' | 'unavailable'>('checking');
+  const checkMode = () => cloudMode().then(setMode).catch(() => setMode('unavailable'));
   // Set by sync when the cloud does not accept plans yet (migration not applied).
   const plansBlocked = useLiveQuery(() => db.meta.get('syncBlocked:plans'), [])?.value === true;
 
   useEffect(() => {
+    if (!supabase) return;
+    void checkMode();
     void currentUser().then((u) => setUser(u?.email ?? null));
-    void lastSync().then(setLast);
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => setUser(session?.user.email ?? null));
+    return () => data.subscription.unsubscribe();
   }, []);
 
   if (!syncConfigured)
@@ -390,7 +395,6 @@ function SyncCard({ toast }: { toast: (t: string) => void }) {
       await fn();
       toast(ok);
       setUser((await currentUser())?.email ?? null);
-      setLast(await lastSync());
     } catch (e) {
       toast((e as Error).message);
     } finally {
@@ -404,6 +408,8 @@ function SyncCard({ toast }: { toast: (t: string) => void }) {
         <h2>Cloud sync</h2>
       </div>
       <div className="card stack">
+      {mode === 'linked' && <p className="note">Linked cloud · Use the Google account with your original MaxFit email.</p>}
+      {mode === 'unavailable' && <button className="btn secondary" onClick={() => void checkMode()}>Retry connection</button>}
       {user ? (
         <>
           <p className="small">Signed in as {user}</p>
@@ -418,6 +424,10 @@ function SyncCard({ toast }: { toast: (t: string) => void }) {
             </button>
           </div>
         </>
+      ) : mode === 'linked' ? (
+        <button className="btn primary" disabled={busy} onClick={() => run(googleLogin, 'Continue in your browser')}>Continue with Google</button>
+      ) : mode !== 'standalone' ? (
+        <p className="note">{mode === 'checking' ? 'Checking cloud…' : 'Connect to the internet to sign in.'}</p>
       ) : (
         <>
           <p className="note">Sign in to back up to the cloud and use MaxFit on more than one device. The app still works offline.</p>

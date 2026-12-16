@@ -38,6 +38,42 @@ import java.net.URL;
 @CapacitorPlugin(name = "MaxFitNative")
 public class MaxFitNativePlugin extends Plugin {
 
+    // Google runs in the system browser. Only a short-lived PKCE code returns to the app.
+    @PluginMethod
+    public void openGoogleLogin(PluginCall call) {
+        String raw = call.getString("url");
+        if (raw == null) { call.reject("Missing login address."); return; }
+        Uri target = Uri.parse(raw);
+        if (!"https".equals(target.getScheme()) || target.getHost() == null
+            || !target.getHost().matches("[a-z0-9]+\\.supabase\\.co")
+            || target.getPort() != -1 || target.getUserInfo() != null
+            || !"/auth/v1/authorize".equals(target.getPath())
+            || !"google".equals(target.getQueryParameter("provider"))
+            || !"app.maxfit.tracker://auth/callback".equals(target.getQueryParameter("redirect_to"))
+            || target.getQueryParameter("code_challenge") == null) {
+            call.reject("Unexpected login address.");
+            return;
+        }
+        try {
+            getActivity().startActivity(new Intent(Intent.ACTION_VIEW, target));
+            call.resolve();
+        } catch (RuntimeException ex) {
+            call.reject("Could not open a browser.");
+        }
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
+        Uri target = intent.getData();
+        if (target == null || !"app.maxfit.tracker".equals(target.getScheme())
+            || !"auth".equals(target.getEncodedAuthority()) || !"/callback".equals(target.getEncodedPath())) return;
+        String code = target.getQueryParameter("code");
+        JSObject reply = new JSObject();
+        if (code != null && code.matches("[A-Za-z0-9_-]{8,256}")) reply.put("code", code);
+        notifyListeners("maxfitLogin", reply, true);
+    }
+
     /** Only MaxFit's own release files may be downloaded and installed. */
     private static final String RELEASE_PATH = "/augustof2022/maxfit/releases/download/";
 

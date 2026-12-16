@@ -5,14 +5,53 @@
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { db, SYNC_TABLES, type SyncTable } from '../data/db';
 import { isTableNotAllowed, mergeRow } from './merge';
+import { prepareSyncOwner, type Ownership } from './cloudOwner';
+import { isNativeApp, MaxFitNative } from './native';
 import { ensureStarterPlans } from '../data/repo';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
-export const supabase: SupabaseClient | null = url && key ? createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } }) : null;
+export const supabase: SupabaseClient | null = url && key ? createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, flowType: 'pkce', detectSessionInUrl: !isNativeApp } }) : null;
 
 export const syncConfigured = !!supabase;
+
+export type CloudMode = 'linked' | 'standalone';
+export async function cloudMode(): Promise<CloudMode> {
+  if (!supabase) throw new Error('Cloud sync is not set up.');
+  const { data, error } = await supabase.rpc('maxfit_cloud_mode');
+  if (error?.code === 'PGRST202') return 'standalone';
+  if (error || data !== 'linked-v1') throw new Error('Cannot verify the MaxFit server. Check your connection.');
+  return 'linked';
+}
+
+export async function googleLogin() {
+  if (!supabase || await cloudMode() !== 'linked') throw new Error('Check the MaxFit app version.');
+  const redirectTo = isNativeApp ? 'app.maxfit.tracker://auth/callback' : location.origin + location.pathname;
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: 'google', options: { redirectTo, skipBrowserRedirect: true, queryParams: { prompt: 'select_account' } }
+  });
+  if (error || !data.url || new URL(data.url).origin !== new URL(url!).origin) throw new Error('Could not start Google sign-in.');
+  if (isNativeApp) await MaxFitNative.openGoogleLogin({ url: data.url });
+  else location.assign(data.url);
+}
+
+let listening = false;
+export function listenForLogin(notify: (text: string) => void) {
+  if (listening || !isNativeApp || !supabase) return;
+  listening = true;
+  void MaxFitNative.addListener('maxfitLogin', async ({ code }) => {
+    if (!code || !supabase) { notify('Sign-in cancelled. Your phone data is unchanged.'); return; }
+    try {
+      const { error } = await supabase.auth.exchangeCodeForSession(code);
+      if (error) throw new Error('Sign-in expired. Tap Continue with Google again.');
+      await syncNow();
+      notify('Signed in and synced');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Open Settings and retry sync.');
+    }
+  }).catch(() => { listening = false; notify('Reopen MaxFit to finish sign-in.'); });
+}
 
 type Row = { id: string; updatedAt: number; [k: string]: unknown };
 
@@ -44,7 +83,8 @@ export async function signUp(email: string, password: string) {
 
 /** Signs out. Local data stays (it is still yours, and the app works offline). */
 export async function signOut() {
-  await supabase?.auth.signOut();
+  if (running) throw new Error('Wait until sync finishes.');
+  await supabase?.auth.signOut({ scope: 'local' });
 }
 
 export interface SyncResult {
@@ -68,16 +108,18 @@ async function doSync(): Promise<SyncResult> {
   const user = await currentUser();
   if (!supabase || !user) throw new Error('Sign in to sync.');
 
-  // Never mix two accounts' data on one phone.
-  const owner = await getMeta<string | null>('ownerId', null);
-  if (owner && owner !== user.id) {
-    throw new Error('This phone has MaxFit data from another account. Export a backup, then Settings → Erase this device, then sign in again.');
+  const shared = await cloudMode() === 'linked';
+  if (shared) {
+    const { data, error } = await supabase.rpc('maxfit_owner_link').maybeSingle<Ownership>();
+    if (error) throw new Error('Could not verify the linked account. Retry Sync now.');
+    await prepareSyncOwner(user.id, data, true);
+  } else {
+    await prepareSyncOwner(user.id, null, false);
   }
-  if (!owner) await setMeta('ownerId', user.id);
 
   const startedAt = Date.now();
   const pulled = await pull();
-  const pushed = await push(startedAt);
+  const pushed = await push(startedAt, shared);
   // Places that came down from the cloud get their Starter plan now, not at the next timer tick.
   await ensureStarterPlans().catch(() => undefined);
   const result = { pushed, pulled, at: Date.now() };
@@ -139,7 +181,7 @@ async function pull(): Promise<number> {
 /** Tables added after the first release: the server may not accept them yet (migration not applied). */
 const NEWER_TABLES: SyncTable[] = ['plans'];
 
-async function push(startedAt: number): Promise<number> {
+async function push(startedAt: number, shared: boolean): Promise<number> {
   const lastPush = await getMeta<number>('lastPush', 0);
   let pushed = 0;
   for (const tbl of SYNC_TABLES) {
@@ -152,7 +194,7 @@ async function push(startedAt: number): Promise<number> {
       const chunk = rows.slice(i, i + 500).map((r) => ({ tbl, id: r.id, data: r, updated_at: r.updatedAt }));
       // Server-side upsert that only replaces an OLDER row (see supabase/migrations).
       const { error } = await supabase!.rpc('maxfit_push', { rows: chunk });
-      if (error && newer && isTableNotAllowed(error)) {
+      if (!shared && error && newer && isTableNotAllowed(error)) {
         // The cloud has not been updated for this table yet: keep these rows on the phone, sync the rest.
         refused = true;
         break;
