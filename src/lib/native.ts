@@ -5,6 +5,8 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
 interface MaxFitNativePlugin {
+  openGoogleLogin(o: { url: string }): Promise<void>;
+  addListener(event: 'maxfitLogin', cb: (e: { code?: string }) => void): Promise<PluginListenerHandle>;
   getAppInfo(): Promise<{ versionName: string; versionCode: number }>;
   downloadAndInstall(o: { url: string }): Promise<{ status: 'installing' | 'needs_permission' }>;
   saveToDevice(o: { base64: string; fileName: string; mime: string; folder: 'pictures' | 'downloads' }): Promise<{ uri: string }>;

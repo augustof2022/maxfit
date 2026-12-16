@@ -15,7 +15,7 @@ import { Body } from './screens/Body';
 import { SettingsScreen } from './screens/Settings';
 import { Summary } from './screens/Summary';
 import { applyReminders, tickWebReminders, isNative } from './lib/notify';
-import { currentUser, syncConfigured, syncNow } from './lib/sync';
+import { listenForLogin, currentUser, syncConfigured, syncNow } from './lib/sync';
 
 export type Tab = 'home' | 'train' | 'progress' | 'body' | 'settings';
 
@@ -81,6 +81,7 @@ export default function App() {
   // Cloud sync: on start and every 5 minutes, when signed in.
   useEffect(() => {
     if (!syncConfigured) return;
+    listenForLogin(setToast);
     const run = async () => {
       if (navigator.onLine && (await currentUser())) await syncNow().catch(() => undefined);
       // Places pulled from the cloud get their Starter plan too.
